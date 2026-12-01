@@ -36,7 +36,10 @@ from generate_timesheet import (  # noqa: E402
     employee_slug,
     digital_signature_html,
     format_date,
+    format_hours,
     parse_user_date,
+    summarize_pairs,
+    totals_text,
     render_html,
     review,
     sunday_on_or_before,
@@ -105,6 +108,15 @@ def permissions_of(user: dict) -> list[str]:
     if isinstance(stored, list):
         return [item for item in stored if item in allowed]
     return list(ROLE_PERMISSIONS.get(user.get("role", ""), []))
+
+
+def employee_can_edit(user: dict, sheet: dict | None) -> bool:
+    """An employee can change hours until a supervisor has signed."""
+    if not sheet or not can(user, "submit") or sheet.get("employee_id") != user["id"]:
+        return False
+    if sheet.get("status") in {"draft", "returned"}:
+        return True
+    return sheet.get("status") == "submitted" and sheet.get("supervisor_sign_method") != "digital"
 
 
 def can(user: dict, permission: str) -> bool:
@@ -197,7 +209,7 @@ def find_sheet(db: dict, sheet_id: int) -> dict | None:
 
 def blank_weeks() -> list[list[dict[str, str]]]:
     return [
-        [{"day": day, "date": "", "start": "", "finish": ""} for day in DAY_NAMES]
+        [{"day": day, "date": "", "start": "", "finish": "", "absence": ""} for day in DAY_NAMES]
         for _ in range(2)
     ]
 
@@ -210,6 +222,7 @@ def weeks_from_model(sheet: Timesheet) -> list[list[dict[str, str]]]:
                 "date": entry.work_date.isoformat() if entry.work_date else "",
                 "start": entry.start,
                 "finish": entry.finish,
+                "absence": entry.absence,
             }
             for entry in week
         ]
@@ -255,7 +268,10 @@ def to_model(record: dict) -> Timesheet:
         rows = []
         for row in week:
             work_date = date.fromisoformat(row["date"]) if row["date"] else None
-            rows.append(DayEntry(row["day"], work_date, row["start"], row["finish"]))
+            absence = row.get("absence", "")
+            if absence not in {"holiday", "vacation"}:
+                absence = ""
+            rows.append(DayEntry(row["day"], work_date, row["start"], row["finish"], absence))
         weeks.append(tuple(rows))
     return Timesheet(
         form_date=date.fromisoformat(record["form_date"]),
@@ -278,6 +294,15 @@ def to_model(record: dict) -> Timesheet:
         supervisor_signed_at=record.get("supervisor_signed_at", ""),
         witness=record.get("witness", ""),
     )
+
+
+def kronos_id_error(value: str) -> str | None:
+    """Kronos ID is required on every save, whatever the day type is."""
+    if not value:
+        return "Kronos ID is required."
+    if not re.fullmatch(r"\d{4,10}", value):
+        return "Kronos ID must be 4 to 10 digits."
+    return None
 
 
 def parse_form_date(value: str, label: str) -> tuple[date | None, str | None]:
@@ -321,13 +346,17 @@ def record_from_post(form: dict[str, str], user: dict, existing: dict | None) ->
                     parsed, date_error = parse_form_date(date_text, f"Week {week_index + 1} {day_name}")
                     if date_error:
                         errors.append(date_error)
+                        work_date = date_text
                     elif parsed:
                         work_date = parsed.isoformat()
+                start = form.get(f"{prefix}_start", "").strip()
+                finish = form.get(f"{prefix}_finish", "").strip()
                 weeks[week_index][day_index] = {
                     "day": day_name,
                     "date": work_date,
-                    "start": form.get(f"{prefix}_start", "").strip(),
-                    "finish": form.get(f"{prefix}_finish", "").strip(),
+                    "start": start,
+                    "finish": finish,
+                    "absence": "",
                 }
 
     base = existing or {
@@ -362,6 +391,9 @@ def record_from_post(form: dict[str, str], user: dict, existing: dict | None) ->
         "employee_signed_at": base.get("employee_signed_at", ""),
         "weeks": weeks,
     }
+    kronos_problem = kronos_id_error(record["kronos_id"])
+    if kronos_problem:
+        errors.append(kronos_problem)
     return record, errors
 
 
@@ -519,7 +551,9 @@ PAGE = """<!DOCTYPE html>
   }
   table.week th { background: #d9e2f3; text-align: center; }
   td.shade, th.day { background: #eef3fb; }
-  table.week input { border: 0; padding: 2px; font-family: inherit; font-size: 13px; }
+  table.week input { box-sizing: border-box; width: 100%; border: 0; padding: 2px; font-family: inherit; font-size: 13px; background: transparent; }
+  .week-totals { margin: 6px 0 0; font-family: "Segoe UI", Calibri, sans-serif; font-size: 12px; line-height: 1.4; }
+  td.totals { text-align: left; font-size: 12px; background: #eef3fb; }
   .reason { border: 1px solid #222; border-top: none; background: #eef3fb; padding: 8px; }
   .sign { width: 100%; margin-top: 14px; }
   .sign td { padding: 7px 8px 7px 0; vertical-align: bottom; }
@@ -619,7 +653,7 @@ def pattern_box(issues: list[str]) -> str:
     if issues:
         items = "".join(f"<li>{esc(issue)}</li>" for issue in issues)
         return f"<div class='warnbox no-print'><strong>Pattern check needs correction</strong><ul>{items}</ul></div>"
-    return "<div class='ok no-print'>Pattern check: weekday hours match 9.00AM–5.00PM.</div>"
+    return "<div class='ok no-print'>Pattern check passed. Start and finish can be a time, Holiday, PTO, or Vacation.</div>"
 
 
 def home_page(user: dict, sheets: list[dict]) -> str:
@@ -685,25 +719,45 @@ def queue_page(user: dict, sheets: list[dict]) -> str:
     return render_page("Supervisor queue", body, user)
 
 
+def grid_date_text(value: str) -> str:
+    if not value:
+        return ""
+    try:
+        return date.fromisoformat(value).strftime("%m/%d/%Y")
+    except ValueError:
+        return value
+
+
 def week_table(weeks: list, week_index: int, editable: bool) -> str:
     rows = []
     for day_index, row in enumerate(weeks[week_index]):
         shade = " class='shade'" if not row["date"] else ""
+        absence = row.get("absence", "")
+        if absence not in {"holiday", "vacation"}:
+            absence = ""
         if editable:
             date_cell = (
-                f"<input type='date' name='w{week_index}d{day_index}_date' value='{esc(row['date'])}'>"
+                f"<input type='text' name='w{week_index}d{day_index}_date' "
+                f"value='{esc(grid_date_text(row['date']))}' placeholder='MM/DD/YYYY'>"
             )
             start_cell = (
-                f"<input type='text' name='w{week_index}d{day_index}_start' value='{esc(row['start'])}'>"
+                f"<input type='text' name='w{week_index}d{day_index}_start' "
+                f"value='{esc(row['start'])}' placeholder='9.00AM'>"
             )
             finish_cell = (
-                f"<input type='text' name='w{week_index}d{day_index}_finish' value='{esc(row['finish'])}'>"
+                f"<input type='text' name='w{week_index}d{day_index}_finish' "
+                f"value='{esc(row['finish'])}' placeholder='5.00PM'>"
             )
         else:
             shown = format_date(date.fromisoformat(row["date"])) if row["date"] else ""
             date_cell = esc(shown)
-            start_cell = esc(row["start"])
-            finish_cell = esc(row["finish"])
+            if absence == "holiday":
+                start_cell, finish_cell = "Holiday", ""
+            elif absence == "vacation":
+                start_cell, finish_cell = "Vacation", ""
+            else:
+                start_cell = esc(row["start"])
+                finish_cell = esc(row["finish"])
         rows.append(
             "<tr>"
             f"<td{shade}>{esc(row['day'])}</td>"
@@ -713,11 +767,27 @@ def week_table(weeks: list, week_index: int, editable: bool) -> str:
             "</tr>"
         )
     title = f"WEEK {week_index + 1}"
+    pairs = []
+    for row in weeks[week_index]:
+        absence = row.get("absence", "")
+        if absence == "holiday":
+            pairs.append(("Holiday", ""))
+        elif absence == "vacation":
+            pairs.append(("Vacation", ""))
+        else:
+            pairs.append((row.get("start", ""), row.get("finish", "")))
+    worked, vacation, holidays = summarize_pairs(pairs)
+    totals = (
+        f"<p class='week-totals' data-week='{week_index}'>"
+        f"Worked hours <strong data-kind='worked'>{format_hours(worked)}</strong> · "
+        f"Vacation hours <strong data-kind='vacation'>{format_hours(vacation)}</strong> · "
+        f"Holiday hours <strong data-kind='holidays'>{format_hours(holidays)}</strong></p>"
+    )
     return (
         "<table class='week'><thead>"
         f"<tr><th colspan='4'>{title}</th></tr>"
         "<tr><th>Day</th><th>MM/DD/YY</th><th>Start Time</th><th>Finish Time</th></tr>"
-        f"</thead><tbody>{''.join(rows)}</tbody></table>"
+        f"</thead><tbody>{''.join(rows)}</tbody></table>{totals}"
     )
 
 
@@ -818,6 +888,7 @@ def paper_block(record: dict, editable: bool, supervisor_sign_href: str = "") ->
       <li>The original of this form will be kept on file by my location for future reference during timekeeping audits.</li>
     </ol>
     <p>I certify that the time(s) stated below correctly reflect(s) my attendance for the following days.</p>
+    {"<p class='fine no-print'>Type the date, then a start and finish time such as 9.00AM and 5.00PM, or Holiday, PTO, or Vacation. Each week shows worked hours, vacation hours, and holiday hours. A Holiday, Vacation, or PTO day counts as 7 hours.</p>" if editable else ""}
     {grid}
     <div class="reason"><strong>Reason for not using my Kronos identification card:</strong><br>{reason}</div>
     <table class="sign">
@@ -860,6 +931,48 @@ def editor_page(user: dict, record: dict, errors: list[str], csrf: str) -> str:
           <button class="secondary" name="action" value="rebuild" type="submit">Refill weekdays 9.00AM–5.00PM</button>
         </div>
       </form>
+      <script>
+        function clockMinutes(value) {{
+          const match = String(value || "").trim().match(/^(1[0-2]|[1-9])[.:]([0-5]\\d)\\s*(AM|PM)$/i);
+          if (!match) return null;
+          let hour = Number(match[1]) % 12;
+          if (match[3].toUpperCase() === "PM") hour += 12;
+          return hour * 60 + Number(match[2]);
+        }}
+        function spanHours(start, finish) {{
+          const begin = clockMinutes(start);
+          const end = clockMinutes(finish);
+          if (begin === null || end === null || end <= begin) return null;
+          return (end - begin) / 60;
+        }}
+        function sumTable(table) {{
+          let worked = 0, vacation = 0, holidays = 0;
+          table.querySelectorAll("tbody tr").forEach((row) => {{
+            const fields = row.querySelectorAll("input");
+            if (fields.length < 3) return;
+            const start = fields[1].value.trim();
+            const finish = fields[2].value.trim();
+            const startKey = start.toLowerCase();
+            const finishKey = finish.toLowerCase();
+            if (startKey === "holiday" || finishKey === "holiday") {{ holidays += 7; return; }}
+            if (startKey === "vacation" || finishKey === "vacation" || startKey === "pto" || finishKey === "pto") {{
+              vacation += spanHours(start, finish) || 7;
+              return;
+            }}
+            worked += spanHours(start, finish) || 0;
+          }});
+          const totals = table.nextElementSibling;
+          if (!totals) return;
+          totals.querySelector("[data-kind='worked']").textContent = worked.toFixed(2);
+          totals.querySelector("[data-kind='vacation']").textContent = vacation.toFixed(2);
+          totals.querySelector("[data-kind='holidays']").textContent = holidays.toFixed(2);
+        }}
+        function sumWeeks() {{
+          document.querySelectorAll("#sheet-form table.week").forEach(sumTable);
+        }}
+        document.getElementById("sheet-form").addEventListener("input", sumWeeks);
+        sumWeeks();
+      </script>
     </div>
     """
     return render_page("Time sheet", body, user)
@@ -889,8 +1002,9 @@ def detail_page(user: dict, record: dict, csrf: str, error: str = "") -> str:
           </form>
         </div>
         """
-    elif can(user, "submit") and record["employee_id"] == user["id"] and record["status"] == "returned":
-        controls = f"<p class='no-print'><a class='button' href='/sheet/{record['id']}/edit'>Edit and submit again</a></p>"
+    if can(user, "submit") and record["employee_id"] == user["id"] and employee_can_edit(user, record) and record["status"] != "draft":
+        edit_label = "Edit hours" if record["status"] == "submitted" else "Edit and submit again"
+        controls += f"<p class='no-print'><a class='button' href='/sheet/{record['id']}/edit'>{edit_label}</a></p>"
     sign_top = f"<a class='sign-btn' href='{esc(sign_href)}'>Sign</a> " if sign_href else ""
     body = f"""
     <div class="paper">
@@ -1293,7 +1407,7 @@ class App(BaseHTTPRequestHandler):
 
     def edit_sheet(self, user: dict, sheet_id: int) -> None:
         sheet = self.visible_sheet(user, sheet_id)
-        if not sheet or not can(user, "submit") or sheet["employee_id"] != user["id"] or sheet["status"] not in {"draft", "returned"}:
+        if not employee_can_edit(user, sheet):
             self.redirect(landing(user))
             return
         self.respond(editor_page(user, sheet, [], user["_csrf"]))
@@ -1305,14 +1419,15 @@ class App(BaseHTTPRequestHandler):
         existing = None
         if sheet_id is not None:
             existing = self.visible_sheet(user, sheet_id)
-            if not existing or existing["status"] not in {"draft", "returned"}:
+            if not employee_can_edit(user, existing):
                 self.redirect("/home")
                 return
         record, errors = record_from_post(form, user, existing)
         if form.get("action") == "rebuild" or errors:
             if record.get("id") is None and existing:
                 record["id"] = existing["id"]
-            self.respond(editor_page(user, record, [] if form.get("action") == "rebuild" else errors, user["_csrf"]))
+            shown = [error for error in errors if form.get("action") != "rebuild" or error.startswith("Kronos ID")]
+            self.respond(editor_page(user, record, shown, user["_csrf"]))
             return
         if form.get("action") == "sign":
             record["status"] = "returned" if existing and existing["status"] == "returned" else "draft"

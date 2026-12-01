@@ -57,7 +57,8 @@
   table.week th, table.week td { border: 1px solid #222; padding: 3px 5px; font-size: 13px; background: white; }
   table.week th { background: #d9e2f3; text-align: center; }
   td.shade { background: #eef3fb; }
-  table.week input { border: 0; padding: 2px; font-family: inherit; font-size: 13px; width: 100%; background: transparent; }
+  table.week input { box-sizing: border-box; width: 100%; border: 0; padding: 2px; font-family: inherit; font-size: 13px; background: transparent; }
+  .week-totals { margin: 6px 0 0; font-family: "Segoe UI", Calibri, sans-serif; font-size: 12px; line-height: 1.4; }
   .reason { border: 1px solid #222; border-top: none; background: #eef3fb; padding: 8px; }
   .sign { width: 100%; margin-top: 14px; }
   .sign td { padding: 7px 8px 7px 0; vertical-align: bottom; }
@@ -112,6 +113,10 @@ function addDays(date, count) {
   const next = new Date(date.getFullYear(), date.getMonth(), date.getDate());
   next.setDate(next.getDate() + count);
   return next;
+}
+function gridDateText(value) {
+  if (!value) return "";
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) ? formatDate(value) : value;
 }
 function formatDate(value) {
   if (!value) return "";
@@ -201,8 +206,23 @@ function review(record) {
     week.forEach((entry, offset) => {
       const expected = addDays(periodStart, weekIndex * 7 + offset);
       const label = "Week " + (weekIndex + 1) + " " + entry.day;
+      const absence = entry.absence === "holiday" || entry.absence === "vacation" ? entry.absence : "";
       if (WEEKEND.has(entry.day)) {
-        if (entry.date || entry.start || entry.finish) issues.push(label + " is a weekend and must stay blank.");
+        if (entry.date || entry.start || entry.finish || absence) issues.push(label + " is a weekend and must stay blank.");
+        return;
+      }
+      if (isLeaveText(entry.start) || isLeaveText(entry.finish)) {
+        if (entry.date && entry.date !== iso(expected)) issues.push(label + " date is " + formatDate(entry.date) + ", expected " + formatDate(iso(expected)) + ".");
+        else if (entry.date && seen[entry.date]) issues.push(label + " repeats " + formatDate(entry.date) + ", already used on " + seen[entry.date] + ".");
+        else if (entry.date) seen[entry.date] = label;
+        return;
+      }
+      if (absence) {
+        const absenceName = absence === "holiday" ? "Holiday" : "Vacation";
+        if (entry.date !== iso(expected)) issues.push(label + " is marked " + absenceName + " and the date must be " + formatDate(iso(expected)) + ".");
+        else if (entry.start || entry.finish) issues.push(label + " is marked " + absenceName + " and the hours must stay blank.");
+        else if (seen[entry.date]) issues.push(label + " repeats " + formatDate(entry.date) + ", already used on " + seen[entry.date] + ".");
+        else seen[entry.date] = label;
         return;
       }
       if (expected > formDate) {
@@ -214,9 +234,6 @@ function review(record) {
         return;
       }
       if (entry.date !== iso(expected)) issues.push(label + " date is " + formatDate(entry.date) + ", expected " + formatDate(iso(expected)) + ".");
-      if (entry.start !== START || entry.finish !== FINISH) {
-        issues.push(label + " hours are " + (entry.start || "blank") + "-" + (entry.finish || "blank") + ", expected " + START + "-" + FINISH + ".");
-      }
       if (seen[entry.date]) issues.push(label + " repeats " + formatDate(entry.date) + ", already used on " + seen[entry.date] + ".");
       else seen[entry.date] = label;
     });
@@ -231,7 +248,7 @@ function patternBox(issues) {
   if (issues.length) {
     return "<div class='warnbox no-print'><strong>Pattern check needs correction</strong><ul>" + issues.map((issue) => "<li>" + esc(issue) + "</li>").join("") + "</ul></div>";
   }
-  return "<div class='ok no-print'>Pattern check: weekday hours match 9.00AM–5.00PM.</div>";
+  return "<div class='ok no-print'>Pattern check passed. Start and finish can be a time, Holiday, PTO, or Vacation.</div>";
 }
 function signatureImage(data) {
   if (!String(data).startsWith("data:image/png;base64,")) return "";
@@ -239,19 +256,23 @@ function signatureImage(data) {
 }
 function weekTable(weeks, weekIndex, editable) {
   const rows = weeks[weekIndex].map((row, dayIndex) => {
+    const absence = row.absence === "holiday" || row.absence === "vacation" ? row.absence : "";
     const shade = row.date ? "" : " class='shade'";
     const dateCell = editable
-      ? "<input type='date' data-week='" + weekIndex + "' data-day='" + dayIndex + "' data-field='date' value='" + esc(row.date) + "'>"
+      ? "<input type='text' data-week='" + weekIndex + "' data-day='" + dayIndex + "' data-field='date' value='" + esc(gridDateText(row.date)) + "' placeholder='MM/DD/YYYY'>"
       : esc(row.date ? formatDate(row.date) : "");
-    const startCell = editable
-      ? "<input type='text' data-week='" + weekIndex + "' data-day='" + dayIndex + "' data-field='start' value='" + esc(row.start) + "'>"
-      : esc(row.start);
-    const finishCell = editable
-      ? "<input type='text' data-week='" + weekIndex + "' data-day='" + dayIndex + "' data-field='finish' value='" + esc(row.finish) + "'>"
-      : esc(row.finish);
+    let startCell = esc(row.start);
+    let finishCell = esc(row.finish);
+    if (!editable && absence === "holiday") { startCell = "Holiday"; finishCell = ""; }
+    else if (!editable && absence === "vacation") { startCell = "Vacation"; finishCell = ""; }
+    else if (editable) {
+      startCell = "<input type='text' data-week='" + weekIndex + "' data-day='" + dayIndex + "' data-field='start' value='" + esc(row.start) + "' placeholder='9.00AM'>";
+      finishCell = "<input type='text' data-week='" + weekIndex + "' data-day='" + dayIndex + "' data-field='finish' value='" + esc(row.finish) + "' placeholder='5.00PM'>";
+    }
     return "<tr><td" + shade + ">" + esc(row.day) + "</td><td" + shade + ">" + dateCell + "</td><td" + shade + ">" + startCell + "</td><td" + shade + ">" + finishCell + "</td></tr>";
   }).join("");
-  return "<table class='week'><thead><tr><th colspan='4'>WEEK " + (weekIndex + 1) + "</th></tr><tr><th>Day</th><th>MM/DD/YY</th><th>Start Time</th><th>Finish Time</th></tr></thead><tbody>" + rows + "</tbody></table>";
+  const pairs = weeks[weekIndex].map((row) => row.absence === "holiday" ? ["Holiday", ""] : row.absence === "vacation" ? ["Vacation", ""] : [row.start || "", row.finish || ""]);
+  return "<table class='week'><thead><tr><th colspan='4'>WEEK " + (weekIndex + 1) + "</th></tr><tr><th>Day</th><th>MM/DD/YY</th><th>Start Time</th><th>Finish Time</th></tr></thead><tbody>" + rows + "</tbody></table>" + totalsMarkup(weekIndex, weekSummary(pairs));
 }
 function field(name, label, value, type, editable) {
   if (editable) return "<label for='" + name + "'>" + label + "</label><input id='" + name + "' name='" + name + "' type='" + type + "' value='" + esc(value) + "'>";
@@ -310,6 +331,7 @@ function paperBlock(record, editable, signHref) {
     + "<table class='meta'><tr><td>" + field("timekeeper", "TO, Timekeeper", record.timekeeper || "", "text", editable) + "</td><td>" + field("kronos_id", "Kronos ID #", record.kronos_id || "", "text", editable) + "</td></tr><tr><td colspan='2'><strong>FROM</strong> " + esc(record.employee_name) + "</td></tr></table>"
     + "<p><strong>SUBJECT:</strong> SPECIAL BI-WEEKLY ALTERNATE TIME SHEET</p><p>I understand:</p><ol><li>My ID card serves two purposes. It is the official NYCHA employee identification card as well as a time card. My ID card is to be carried at all times during working hours.</li><li>The original of this form will be kept on file by my location for future reference during timekeeping audits.</li></ol>"
     + "<p>I certify that the time(s) stated below correctly reflect(s) my attendance for the following days.</p>"
+    + (editable ? "<p class='fine no-print'>Type the date, then a start and finish time such as 9.00AM and 5.00PM, or Holiday, PTO, or Vacation. Each week shows worked hours, vacation hours, and holiday hours. A Holiday, Vacation, or PTO day counts as 7 hours.</p>" : "")
     + "<table class='grid'><tr><td>" + weekTable(record.weeks, 0, editable) + "</td><td>" + weekTable(record.weeks, 1, editable) + "</td></tr></table>"
     + "<div class='reason'><strong>Reason for not using my Kronos identification card:</strong><br>" + reason + "</div>"
     + "<table class='sign'><tr><td>Employee's Signature <span class='line'>" + employeeLine + "</span></td><td>Date <span class='line'>" + (signed ? esc(formatDate(record.form_date)) : "________") + "</span></td></tr>"
@@ -381,8 +403,10 @@ function detailPage(user, record, error) {
   const signHref = can(user, "approve") && record.status === "submitted" && record.supervisor_sign_method !== "digital" ? "#/sheet/" + record.id + "/sign" : "";
   if (can(user, "approve") && record.status === "submitted") {
     controls += "<div class='no-print'><form id='return-form' data-id='" + record.id + "'><label for='note'>Note if you are sending it back</label><textarea id='note' name='note' placeholder='What needs to change'></textarea><button class='warn' type='submit'>Return to employee</button></form></div>";
-  } else if (can(user, "submit") && record.employee_id === user.id && record.status === "returned") {
-    controls = "<p class='no-print'><button class='primary' type='button' data-go='#/sheet/" + record.id + "/edit'>Edit and submit again</button></p>";
+  }
+  if (canEdit(user, record) && record.status !== "draft") {
+    const editLabel = record.status === "submitted" ? "Edit hours" : "Edit and submit again";
+    controls += "<p class='no-print'><button class='primary' type='button' data-go='#/sheet/" + record.id + "/edit'>" + editLabel + "</button></p>";
   }
   const signTop = signHref ? "<button type='button' class='sign-btn' data-go='" + signHref + "'>Sign</button> " : "";
   return page(user, "<div class='paper'><p class='no-print'>" + statusBadge(record.status) + " " + signTop + "<button class='primary' type='button' id='print-sheet'>Download PDF</button></p>" + note + patternBox(issues) + paperBlock(record, false, signHref) + controls + "</div>");
@@ -452,7 +476,7 @@ function render() {
     html = sheet ? signaturePage(user, sheet) : page(user, "<div class='card'>That time sheet is not available.</div>");
   } else if (parts[0] === "sheet" && parts[2] === "edit") {
     const sheet = visible(user, findSheet(parts[1]));
-    html = sheet && can(user, "submit") && sheet.employee_id === user.id && (sheet.status === "returned" || sheet.status === "draft")
+    html = canEdit(user, sheet)
       ? editorPage(user, sheet, [])
       : page(user, "<div class='card'>This time sheet cannot be edited.</div>");
   } else if (parts[0] === "sheet" && parts[1]) {
@@ -473,6 +497,11 @@ function queueOrAdmin(user) {
   if (can(user, "manage")) return adminPage(user, "", "");
   return page(user, "<div class='card'>This account cannot submit time sheets.</div>");
 }
+document.getElementById("app").addEventListener("input", (event) => {
+  const form = event.target.closest && event.target.closest("#sheet-form");
+  if (!form) return;
+  form.querySelectorAll("table.week").forEach(sumWeekTable);
+});
 document.getElementById("app").addEventListener("click", (event) => {
   const target = event.target.closest("[data-go]");
   if (target) { go(target.dataset.go); return; }
@@ -499,9 +528,93 @@ document.getElementById("app").addEventListener("submit", (event) => {
   if (form.id === "create-user") createUser(user, form);
   if (form.dataset.user) updateUser(user, form);
 });
+function parseTypedDate(value) {
+  const text = String(value || "").trim();
+  if (!text) return "";
+  let match = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (match) {
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    const day = Number(match[3]);
+    const parsed = new Date(year, month - 1, day);
+    if (parsed.getFullYear() === year && parsed.getMonth() === month - 1 && parsed.getDate() === day) return iso(parsed);
+    return null;
+  }
+  match = text.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/);
+  if (!match) return null;
+  let year = Number(match[3]);
+  if (year < 100) year += 2000;
+  const month = Number(match[1]);
+  const day = Number(match[2]);
+  const parsed = new Date(year, month - 1, day);
+  if (parsed.getFullYear() !== year || parsed.getMonth() !== month - 1 || parsed.getDate() !== day) return null;
+  return iso(parsed);
+}
+function clockMinutes(value) {
+  const match = String(value || "").trim().match(/^(1[0-2]|[1-9])[.:]([0-5]\d)\s*(AM|PM)$/i);
+  if (!match) return null;
+  let hour = Number(match[1]) % 12;
+  if (match[3].toUpperCase() === "PM") hour += 12;
+  return hour * 60 + Number(match[2]);
+}
+function spanHours(start, finish) {
+  const begin = clockMinutes(start);
+  const end = clockMinutes(finish);
+  if (begin === null || end === null || end <= begin) return null;
+  return (end - begin) / 60;
+}
+function rowHours(start, finish) {
+  const startKey = String(start || "").trim().toLowerCase();
+  const finishKey = String(finish || "").trim().toLowerCase();
+  if (startKey === "holiday" || finishKey === "holiday") return { worked: 0, vacation: 0, holidays: 7 };
+  if (startKey === "vacation" || finishKey === "vacation" || startKey === "pto" || finishKey === "pto") {
+    return { worked: 0, vacation: spanHours(start, finish) || 7, holidays: 0 };
+  }
+  return { worked: spanHours(start, finish) || 0, vacation: 0, holidays: 0 };
+}
+function weekSummary(pairs) {
+  return pairs.reduce((total, pair) => {
+    const day = rowHours(pair[0], pair[1]);
+    total.worked += day.worked;
+    total.vacation += day.vacation;
+    total.holidays += day.holidays;
+    return total;
+  }, { worked: 0, vacation: 0, holidays: 0 });
+}
+function totalsMarkup(weekIndex, summary) {
+  return "<p class='week-totals' data-week='" + weekIndex + "'>Worked hours <strong data-kind='worked'>" + summary.worked.toFixed(2) + "</strong> · Vacation hours <strong data-kind='vacation'>" + summary.vacation.toFixed(2) + "</strong> · Holiday hours <strong data-kind='holidays'>" + summary.holidays.toFixed(2) + "</strong></p>";
+}
+function sumWeekTable(table) {
+  const pairs = [];
+  table.querySelectorAll("tbody tr").forEach((row) => {
+    const fields = row.querySelectorAll("input");
+    if (fields.length < 3) return;
+    pairs.push([fields[1].value, fields[2].value]);
+  });
+  const summary = weekSummary(pairs);
+  const totals = table.nextElementSibling;
+  if (!totals) return;
+  totals.querySelector("[data-kind='worked']").textContent = summary.worked.toFixed(2);
+  totals.querySelector("[data-kind='vacation']").textContent = summary.vacation.toFixed(2);
+  totals.querySelector("[data-kind='holidays']").textContent = summary.holidays.toFixed(2);
+}
+function isLeaveText(value) {
+  return ["holiday", "pto", "vacation"].includes(String(value || "").trim().toLowerCase());
+}
+function kronosError(value) {
+  if (!value) return "Kronos ID is required.";
+  if (!/^\d{4,10}$/.test(value)) return "Kronos ID must be 4 to 10 digits.";
+  return "";
+}
+function canEdit(user, sheet) {
+  if (!sheet || !can(user, "submit") || sheet.employee_id !== user.id) return false;
+  if (sheet.status === "draft" || sheet.status === "returned") return true;
+  return sheet.status === "submitted" && sheet.supervisor_sign_method !== "digital";
+}
 function saveSheet(user, form, submitter) {
   const action = submitter && submitter.value ? submitter.value : "submit";
   const existing = form.dataset.id ? findSheet(form.dataset.id) : null;
+  if (existing && !canEdit(user, existing)) { go("#/home"); return; }
   const errors = [];
   const formDateText = valueOf(form, "form_date");
   const periodText = valueOf(form, "period_start");
@@ -524,7 +637,18 @@ function saveSheet(user, form, submitter) {
   record.employee_name = user.name;
   record.employee_id = user.id;
   if (action === "rebuild" && formDate && periodStart && periodStart.getDay() === 0) record.weeks = buildWeeks(formDate, periodStart);
-  else record.weeks = readWeeks(form);
+  else {
+    record.weeks = readWeeks(form);
+    record.weeks.forEach((week, weekIndex) => week.forEach((day) => {
+      day.absence = "";
+      if (!day.date) return;
+      const parsed = parseTypedDate(day.date);
+      if (!parsed) errors.push("Week " + (weekIndex + 1) + " " + day.day + " must be a date.");
+      else day.date = parsed;
+    }));
+  }
+  const kronosProblem = kronosError(record.kronos_id);
+  if (kronosProblem) errors.push(kronosProblem);
   if (action === "submit" && !form.elements.certify.checked) errors.push("Check the certification box before submitting.");
   if (action === "submit" && !(record.employee_sign_method === "digital" && record.employee_signed_at)) errors.push("Use the Sign button before submitting.");
   if (action === "sign" && !errors.length) {
@@ -536,7 +660,8 @@ function saveSheet(user, form, submitter) {
     return;
   }
   if (action === "rebuild" || errors.length) {
-    document.getElementById("app").innerHTML = editorPage(user, record, action === "rebuild" ? [] : errors);
+    const shown = action === "rebuild" ? errors.filter((error) => error.startsWith("Kronos ID")) : errors;
+    document.getElementById("app").innerHTML = editorPage(user, record, shown);
     return;
   }
   record.status = "submitted";

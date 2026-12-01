@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>NYCHA Time Sheet</title>
+<title>NYCHA Time Sheet — demo</title>
 <style>
   @page { size: 16.6667in 9.375in; margin: 0; }
   * { box-sizing: border-box; }
@@ -24,49 +24,44 @@
     text-transform: uppercase;
   }
   h1 { font-size: 64px; line-height: 1.05; letter-spacing: -0.02em; }
-  h2 { font-size: 48px; line-height: 1.1; letter-spacing: -0.02em; }
+  h2 { font-size: 44px; line-height: 1.1; letter-spacing: -0.02em; margin: 10px 0 22px; }
   .lede { font-size: 26px; line-height: 1.35; color: #334155; }
-  ul { margin: 28px 0 0; padding: 0; list-style: none; }
-  li { font-size: 24px; line-height: 1.35; margin: 0 0 16px; padding-left: 22px; position: relative; }
+  ul { margin: 18px 0 0; padding: 0; list-style: none; }
+  li { font-size: 24px; line-height: 1.35; margin: 0 0 14px; padding-left: 22px; position: relative; }
   li::before { content: ""; position: absolute; left: 0; top: 12px; width: 8px; height: 8px; border-radius: 50%; background: #17375e; }
   .foot {
-    position: absolute; left: 64px; right: 64px; bottom: 36px;
+    position: absolute; left: 64px; right: 64px; bottom: 32px;
     display: flex; justify-content: space-between;
     color: #64748b; font-size: 16px;
   }
   .title {
     background: #17375e; color: white;
-    display: flex; align-items: center; padding: 0 120px;
+    display: flex; align-items: center; padding: 0 110px;
   }
   .title .kicker { color: #d6e2f0; }
-  .title h1 { font-size: 92px; margin: 18px 0 20px; }
-  .title .lede { color: #e7eef6; font-size: 32px; max-width: 980px; }
+  .title h1 { font-size: 84px; margin: 16px 0 18px; }
+  .title .lede { color: #e7eef6; font-size: 30px; max-width: 1100px; }
+  .title .lede + .lede { margin-top: 18px; font-size: 24px; color: #c5d4e6; }
   .title .foot { color: #c5d4e6; }
-  .split { display: grid; grid-template-columns: 620px 1fr; height: 100%; }
-  .copy { padding: 72px 48px 80px 64px; }
-  .visual { padding: 56px 56px 72px 0; display: flex; }
-  .shot {
-    width: 100%;
-    background: #e7edf5;
-    border: 1px solid #d5deea;
-    border-radius: 18px;
-    overflow: hidden;
-  }
-  .shot img { width: 100%; height: 100%; object-fit: cover; object-position: top center; display: block; }
-  .shot.sign img { object-position: center 72%; }
-  .shot.admin img { object-position: center 35%; }
-  .roles { padding: 80px 72px 80px; }
-  .roles h1 { margin: 14px 0 36px; }
-  .cards { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 24px; }
-  .card { background: white; border: 1px solid #d5deea; border-radius: 18px; padding: 28px 28px 32px; }
-  .card strong { display: block; font-size: 28px; margin-bottom: 12px; color: #17375e; }
-  .card p { font-size: 22px; line-height: 1.4; color: #334155; }
-  .run { padding: 88px 100px; }
-  .run h1 { margin: 12px 0 28px; }
-  table { border-collapse: collapse; width: 920px; background: white; border-radius: 16px; overflow: hidden; }
-  th, td { text-align: left; padding: 16px 22px; font-size: 24px; border-bottom: 1px solid #e1e7ef; }
-  th { background: #eef3fb; font-size: 16px; letter-spacing: .08em; text-transform: uppercase; color: #17375e; }
-  code { font-family: Consolas, "Segoe UI", monospace; font-size: 28px; }
+  .pad { padding: 52px 72px 78px; }
+  .cards { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 22px; margin-top: 8px; }
+  .card { background: white; border: 1px solid #d5deea; border-radius: 16px; padding: 24px 26px 28px; min-height: 430px; }
+  .card strong { display: block; font-size: 28px; margin-bottom: 14px; color: #17375e; }
+  .card p, .card li { font-size: 22px; line-height: 1.4; color: #334155; }
+  .card ul { margin-top: 0; }
+  .card li { margin-bottom: 12px; }
+  table { border-collapse: collapse; width: 100%; background: white; border-radius: 14px; overflow: hidden; }
+  th, td { text-align: left; padding: 13px 18px; font-size: 22px; border-bottom: 1px solid #e1e7ef; vertical-align: top; }
+  th { background: #eef3fb; font-size: 15px; letter-spacing: .08em; text-transform: uppercase; color: #17375e; }
+  td.field { font-weight: 700; color: #17375e; white-space: nowrap; }
+  code { font-family: Consolas, "Segoe UI", monospace; font-size: 22px; }
+  .note { margin-top: 16px; font-size: 20px; color: #334155; }
+  .steps { display: grid; grid-template-columns: 1.15fr .85fr; gap: 28px; }
+  .panel { background: white; border: 1px solid #d5deea; border-radius: 16px; padding: 22px 26px 8px; }
+  .panel h3 { margin: 0 0 8px; font-size: 26px; color: #17375e; }
+  ol.demo { margin: 8px 0 0; padding-left: 28px; }
+  ol.demo li { padding-left: 8px; font-size: 22px; }
+  ol.demo li::before { display: none; }
   .hint { display: none; }
   @media screen {
     html, body { height: 100%; overflow: hidden; }
@@ -91,133 +86,193 @@
 <body>
 <section class="slide title active">
   <div>
-    <div class="kicker">New York City Housing Authority</div>
+    <div class="kicker">Prototype demo · New York City Housing Authority</div>
     <h1>Time Sheet</h1>
-    <p class="lede">Employees submit hours. Supervisors approve. Admins create user ids and set permissions.</p>
-    <p class="lede" style="margin-top: 28px; font-size: 22px; color: #c5d4e6;">Arrow keys or a click move between slides.</p>
+    <p class="lede">Show the form field by field, then sign in as the employee, the supervisor, and the admin.</p>
+    <p class="lede">Arrow keys or a click move between slides. The live site is the second screen.</p>
   </div>
   <div class="foot"><span>Special Bi-Weekly Alternate Time Sheet</span><span>NYCHA 015.210A</span></div>
 </section>
 
-<section class="slide roles">
-  <div class="kicker">Who uses it</div>
-  <h1>Three sign-ins, three jobs</h1>
-  <div class="cards">
-    <div class="card"><strong>Employee</strong><p>Fills the bi-weekly form, draws a signature, and submits. Sees only their own sheets.</p></div>
-    <div class="card"><strong>Supervisor</strong><p>Reviews every sheet, checks the weekday pattern, and approves or sends it back.</p></div>
-    <div class="card"><strong>Admin</strong><p>Creates user ids and chooses who can submit, approve, or manage users.</p></div>
+<section class="slide">
+  <div class="pad">
+    <div class="kicker">Coding languages</div>
+    <h2>Python on this computer. HTML in the browser.</h2>
+    <div class="cards">
+      <div class="card">
+        <strong>Python</strong>
+        <ul>
+          <li><code>timesheet_app.py</code> is the website. It uses only the Python standard library.</li>
+          <li><code>generate_timesheet.py</code> fills the two-week grid, checks the pattern, and builds the form.</li>
+          <li>Sheets are stored in a JSON file, <code>data/timesheets.json</code>. There is no separate database.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <strong>HTML, CSS, JavaScript</strong>
+        <ul>
+          <li>The shared link is one page, <code>docs/index.html</code>.</li>
+          <li>That page draws the same form in the browser.</li>
+          <li>Each browser keeps its own sheets. A sheet filed on one laptop does not appear on another.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <strong>PDF</strong>
+        <ul>
+          <li>The filled form is HTML.</li>
+          <li>Microsoft Edge prints that page to a PDF.</li>
+          <li>Download PDF on a sheet is that printed form, including the signature stamps.</li>
+        </ul>
+      </div>
+    </div>
   </div>
   <div class="foot"><span>NYCHA Time Sheet</span><span>2</span></div>
 </section>
 
 <section class="slide">
-  <div class="split">
-    <div class="copy">
-      <div class="kicker">Sign in</div>
-      <h2>Start from one page</h2>
-      <ul>
-        <li>Employee, supervisor, and admin each have a demo sign-in.</li>
-        <li>After sign-in, the page opens on that person’s work.</li>
-        <li>The site runs on this computer at port 8766.</li>
-      </ul>
-    </div>
-    <div class="visual"><div class="shot"><img src="images/login.png" alt="Time sheet sign-in page"></div></div>
+  <div class="pad">
+    <div class="kicker">Where to open it</div>
+    <h2>Use the local site when you want one shared queue.</h2>
+    <table>
+      <thead><tr><th>Copy</th><th>Address</th><th>Use it when</th></tr></thead>
+      <tbody>
+        <tr><td class="field">Local Python site</td><td><code>http://127.0.0.1:8766</code></td><td>The supervisor on this computer sees the sheet just submitted.</td></tr>
+        <tr><td class="field">Shared demo</td><td><code>divyarpanicker26.github.io/timesheet</code></td><td>Teammates try the screens on their own. Their sheets stay in that browser.</td></tr>
+        <tr><td class="field">Start the local site</td><td><code>python timesheet_app.py</code></td><td>Run this in the project folder, then open the local address.</td></tr>
+      </tbody>
+    </table>
+    <p class="note">Passwords on the local site are stored with PBKDF2-HMAC-SHA256. The shared demo keeps demo passwords in that browser only, in plain text, because it has no server.</p>
   </div>
   <div class="foot"><span>NYCHA Time Sheet</span><span>3</span></div>
 </section>
 
 <section class="slide">
-  <div class="split">
-    <div class="copy">
-      <div class="kicker">Employee</div>
-      <h2>My time sheets</h2>
-      <ul>
-        <li>A new sheet is prefilled for the current period.</li>
-        <li>The list shows the pattern and the status.</li>
-        <li>Download PDF is on the list and on the sheet.</li>
-      </ul>
-    </div>
-    <div class="visual"><div class="shot"><img src="images/home.png" alt="Employee list of approved time sheets"></div></div>
+  <div class="pad">
+    <div class="kicker">Fields · top of the form</div>
+    <h2>Point at these before anyone signs.</h2>
+    <table>
+      <thead><tr><th>Field on the form</th><th>Who fills it</th><th>What to say</th></tr></thead>
+      <tbody>
+        <tr><td class="field">DATE</td><td>Employee</td><td>The filing date. Weekdays on or before this date can have hours.</td></tr>
+        <tr><td class="field">Period start (Sunday)</td><td>Employee</td><td>Must be a Sunday. Week 1 starts here. Week 2 is the next seven days.</td></tr>
+        <tr><td class="field">TO, Timekeeper</td><td>Employee</td><td>Optional. The sample leaves it blank.</td></tr>
+        <tr><td class="field">Kronos ID #</td><td>Employee</td><td>Optional. The sample leaves it blank.</td></tr>
+        <tr><td class="field">FROM</td><td>The account</td><td>The signed-in employee’s name. It is not a name they can type over.</td></tr>
+      </tbody>
+    </table>
   </div>
   <div class="foot"><span>NYCHA Time Sheet</span><span>4</span></div>
 </section>
 
 <section class="slide">
-  <div class="split">
-    <div class="copy">
-      <div class="kicker">The form</div>
-      <h2>The weekday pattern</h2>
-      <ul>
-        <li>Weekdays through the form date are 9.00AM–5.00PM.</li>
-        <li>Saturday, Sunday, and future days stay blank.</li>
-        <li>The reason is Approved remote work.</li>
-      </ul>
-    </div>
-    <div class="visual"><div class="shot"><img src="images/sheet.png" alt="Filled bi-weekly time sheet"></div></div>
+  <div class="pad">
+    <div class="kicker">Fields · the two weeks</div>
+    <h2>Each day has four cells.</h2>
+    <table>
+      <thead><tr><th>Column</th><th>What goes in it</th></tr></thead>
+      <tbody>
+        <tr><td class="field">Day</td><td>Sunday through Saturday. The labels are fixed. Week 1, then Week 2.</td></tr>
+        <tr><td class="field">MM/DD/YY</td><td>The calendar date of that row. It has to match that weekday.</td></tr>
+        <tr><td class="field">Start Time</td><td><code>9.00AM</code> on a worked weekday. The pattern uses a period, not a colon.</td></tr>
+        <tr><td class="field">Finish Time</td><td><code>5.00PM</code> on a worked weekday.</td></tr>
+      </tbody>
+    </table>
+    <p class="note">Saturday, Sunday, and any day after the form date stay blank. <strong>Refill weekdays 9.00AM–5.00PM</strong> rewrites the grid from the two dates. It does not submit, and it keeps the name, timekeeper, Kronos ID, and reason.</p>
   </div>
   <div class="foot"><span>NYCHA Time Sheet</span><span>5</span></div>
 </section>
 
 <section class="slide">
-  <div class="split">
-    <div class="copy">
-      <div class="kicker">Signatures</div>
-      <h2>Each person signs</h2>
-      <ul>
-        <li>The employee draws a signature to submit.</li>
-        <li>The supervisor draws a signature to approve.</li>
-        <li>The PDF includes both drawings.</li>
-      </ul>
-    </div>
-    <div class="visual"><div class="shot sign"><img src="images/signatures.png" alt="Employee and supervisor signatures on the form"></div></div>
+  <div class="pad">
+    <div class="kicker">Fields · below the hours</div>
+    <h2>Reason, witness, and the certification.</h2>
+    <table>
+      <thead><tr><th>Field</th><th>Who fills it</th><th>What to say</th></tr></thead>
+      <tbody>
+        <tr><td class="field">Reason</td><td>Employee</td><td>The pattern expects the exact words “Approved remote work”.</td></tr>
+        <tr><td class="field">Witnessed by</td><td>Employee</td><td>Optional. This line is for someone other than the supervisor. It is not a signature button.</td></tr>
+        <tr><td class="field">Certification</td><td>Employee</td><td>“I certify that the hours above are my attendance.” Submit stays blocked until this is checked.</td></tr>
+        <tr><td class="field">Return note</td><td>Supervisor</td><td>Only when sending a sheet back. The employee sees the note and can edit.</td></tr>
+      </tbody>
+    </table>
+    <p class="note">A pattern mismatch is flagged on the sheet. It does not stop a supervisor who still chooses to sign.</p>
   </div>
   <div class="foot"><span>NYCHA Time Sheet</span><span>6</span></div>
 </section>
 
 <section class="slide">
-  <div class="split">
-    <div class="copy">
-      <div class="kicker">Supervisor</div>
-      <h2>Review the queue</h2>
-      <ul>
-        <li>Every employee’s sheet is in one list.</li>
-        <li>Approve records the name, date, and signature.</li>
-        <li>Return sends it back with a note.</li>
-      </ul>
+  <div class="pad">
+    <div class="kicker">Fields · signatures</div>
+    <h2>Each person signs only as themselves.</h2>
+    <div class="steps">
+      <div class="panel">
+        <h3>Employee’s Signature</h3>
+        <ul>
+          <li>The orange <strong>Sign</strong> button sits on the line.</li>
+          <li>It saves a draft and opens the digital signature page.</li>
+          <li>Confirming writes the script name and the stamp “Digitally signed by” that account name, with the clock time.</li>
+          <li>The Date column stays the form date. The clock time is only inside the stamp.</li>
+          <li>Then check the box and choose <strong>Submit to supervisor</strong>.</li>
+        </ul>
+      </div>
+      <div class="panel">
+        <h3>Supervisor’s Approval</h3>
+        <ul>
+          <li><strong>Sign</strong> is on the queue and on the supervisor line.</li>
+          <li>The page button is <strong>Sign and approve</strong>.</li>
+          <li>The stamp uses the signed-in supervisor’s account name, not a name they type.</li>
+          <li>The Date column is the calendar day they sign.</li>
+          <li>An employee cannot press this button.</li>
+        </ul>
+      </div>
     </div>
-    <div class="visual"><div class="shot"><img src="images/queue.png" alt="Supervisor queue of time sheets"></div></div>
+    <p class="note">The stamp is a record of that choice. Say plainly that it is not a legal certificate.</p>
   </div>
   <div class="foot"><span>NYCHA Time Sheet</span><span>7</span></div>
 </section>
 
 <section class="slide">
-  <div class="split">
-    <div class="copy">
-      <div class="kicker">Admin</div>
-      <h2>Users and permissions</h2>
-      <ul>
-        <li>Submit time sheets.</li>
-        <li>Review and approve.</li>
-        <li>Manage users. One person can have more than one.</li>
-      </ul>
-    </div>
-    <div class="visual"><div class="shot admin"><img src="images/admin.png" alt="Admin page for user permissions"></div></div>
+  <div class="pad">
+    <div class="kicker">Status and roles</div>
+    <h2>Three accounts. One person can hold more than one permission.</h2>
+    <table>
+      <thead><tr><th>Status on screen</th><th>Meaning</th><th>Who moves it</th></tr></thead>
+      <tbody>
+        <tr><td class="field">Not submitted</td><td>A draft, including a sheet opened from Sign.</td><td>Employee. Hidden from the supervisor queue.</td></tr>
+        <tr><td class="field">Waiting for supervisor</td><td>Submitted.</td><td>Supervisor signs, or returns it with a note.</td></tr>
+        <tr><td class="field">Returned</td><td>Sent back. The note stays on the form.</td><td>Employee edits, signs if needed, and submits again.</td></tr>
+        <tr><td class="field">Approved</td><td>Both stamps are on the form.</td><td>Supervisor, from Sign and approve.</td></tr>
+      </tbody>
+    </table>
+    <p class="note">Permissions are submit, approve, and manage. Admin creates the user id and checks those boxes. The last person who can manage users cannot lose that permission.</p>
   </div>
   <div class="foot"><span>NYCHA Time Sheet</span><span>8</span></div>
 </section>
 
-<section class="slide run">
-  <div class="kicker">Try it</div>
-  <h1>Run it locally</h1>
-  <p class="lede" style="margin-bottom: 28px;"><code>python timesheet_app.py</code> &nbsp;&nbsp; then open &nbsp; <code>http://127.0.0.1:8766</code></p>
-  <table>
-    <thead><tr><th>Role</th><th>Username</th><th>Password</th></tr></thead>
-    <tbody>
-      <tr><td>Employee</td><td>divya</td><td>timesheet</td></tr>
-      <tr><td>Supervisor</td><td>supervisor</td><td>approve</td></tr>
-      <tr><td>Admin</td><td>admin</td><td>manage</td></tr>
-    </tbody>
-  </table>
+<section class="slide">
+  <div class="pad">
+    <div class="kicker">Say it while you click</div>
+    <h2>About eight minutes on the live site.</h2>
+    <div class="steps">
+      <div class="panel">
+        <ol class="demo">
+          <li>Sign in as <code>divya</code> / <code>timesheet</code>. Open a new time sheet and name the header fields, then the grid.</li>
+          <li>Click <strong>Sign</strong>, confirm the stamp, check the certification, and submit.</li>
+          <li>Sign out. Sign in as <code>supervisor</code> / <code>approve</code>. Click <strong>Sign</strong>, then <strong>Sign and approve</strong>.</li>
+          <li>Open <strong>Download PDF</strong> and show both stamps.</li>
+          <li>Sign in as <code>admin</code> / <code>manage</code> and show a new user id with permissions.</li>
+        </ol>
+      </div>
+      <div class="panel">
+        <h3>Close with this</h3>
+        <ul>
+          <li>This follows form NYCHA 015.210A.</li>
+          <li>It is not connected to Kronos or payroll.</li>
+          <li>The public link does not share one queue. The local Python site does, on this computer.</li>
+          <li>Demo passwords are on the sign-in page on purpose.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
   <div class="foot"><span>NYCHA Time Sheet</span><span>9</span></div>
 </section>
 

@@ -50,16 +50,88 @@ DEFAULT_EMPLOYEE = "Divya Radhakrishnan"
 FORM_CODE = "NYCHA 015.210A (Rev. 5/07)"
 
 
+ABSENCE_LABELS = {"holiday": "Holiday", "vacation": "Vacation"}
+
+
 @dataclass(frozen=True)
 class DayEntry:
     day_name: str
     work_date: date | None
     start: str
     finish: str
+    absence: str = ""
 
     @property
     def worked(self) -> bool:
         return self.work_date is not None
+
+
+def is_leave_text(value: str) -> bool:
+    """Holiday, PTO, and Vacation are typed in the time columns."""
+    return value.strip().casefold() in {"holiday", "pto", "vacation"}
+
+
+def clock_minutes(value: str) -> int | None:
+    match = re.fullmatch(r"(1[0-2]|[1-9])[.:]([0-5]\d)\s*(AM|PM)", value.strip(), flags=re.IGNORECASE)
+    if not match:
+        return None
+    hour = int(match.group(1)) % 12
+    minute = int(match.group(2))
+    if match.group(3).upper() == "PM":
+        hour += 12
+    return hour * 60 + minute
+
+
+def span_hours(start: str, finish: str) -> float | None:
+    begin = clock_minutes(start)
+    end = clock_minutes(finish)
+    if begin is None or end is None or end <= begin:
+        return None
+    return (end - begin) / 60
+
+
+DAY_HOURS = 7.0
+
+
+def day_hours(start: str, finish: str) -> tuple[float, float, float]:
+    """Return worked hours, vacation hours, and holiday hours for one row."""
+    start_key = start.strip().casefold()
+    finish_key = finish.strip().casefold()
+    if start_key == "holiday" or finish_key == "holiday":
+        return 0.0, 0.0, DAY_HOURS
+    if start_key in {"vacation", "pto"} or finish_key in {"vacation", "pto"}:
+        return 0.0, span_hours(start, finish) or DAY_HOURS, 0.0
+    return span_hours(start, finish) or 0.0, 0.0, 0.0
+
+
+def summarize_pairs(pairs: list[tuple[str, str]]) -> tuple[float, float, float]:
+    worked = vacation = holidays = 0.0
+    for start, finish in pairs:
+        day_worked, day_vacation, day_holidays = day_hours(start, finish)
+        worked += day_worked
+        vacation += day_vacation
+        holidays += day_holidays
+    return worked, vacation, holidays
+
+
+def format_hours(value: float) -> str:
+    return f"{value:.2f}"
+
+
+def totals_text(worked: float, vacation: float, holidays: float) -> str:
+    return (
+        f"Worked hours {format_hours(worked)} · "
+        f"Vacation hours {format_hours(vacation)} · "
+        f"Holiday hours {format_hours(holidays)}"
+    )
+
+
+def shown_times(entry: DayEntry) -> tuple[str, str]:
+    """Show Holiday or Vacation in the start cell instead of clock times."""
+    label = ABSENCE_LABELS.get(entry.absence, "")
+    if label:
+        return label, ""
+    return entry.start, entry.finish
 
 
 @dataclass(frozen=True)
@@ -161,8 +233,45 @@ def review(sheet: Timesheet) -> list[str]:
                 issues.append(f"{label} is in the wrong row.")
 
             if entry.day_name in WEEKEND:
-                if entry.worked or entry.start or entry.finish:
+                if entry.worked or entry.start or entry.finish or entry.absence:
                     issues.append(f"{label} is a weekend and must stay blank.")
+                continue
+
+            if is_leave_text(entry.start) or is_leave_text(entry.finish):
+                if entry.work_date and entry.work_date != expected_date:
+                    issues.append(
+                        f"{label} date is {format_date(entry.work_date)}, "
+                        f"expected {format_date(expected_date)}."
+                    )
+                elif entry.work_date and entry.work_date.strftime("%A") != entry.day_name:
+                    issues.append(f"{label} date does not fall on {entry.day_name}.")
+                elif entry.work_date in seen:
+                    issues.append(
+                        f"{label} repeats {format_date(entry.work_date)}, "
+                        f"already used on {seen[entry.work_date]}."
+                    )
+                elif entry.work_date:
+                    seen[entry.work_date] = label
+                continue
+
+            if entry.absence in ABSENCE_LABELS:
+                absence_name = ABSENCE_LABELS[entry.absence]
+                if entry.work_date != expected_date:
+                    issues.append(
+                        f"{label} is marked {absence_name} and the date must be "
+                        f"{format_date(expected_date)}."
+                    )
+                elif entry.start or entry.finish:
+                    issues.append(
+                        f"{label} is marked {absence_name} and the hours must stay blank."
+                    )
+                elif entry.work_date in seen:
+                    issues.append(
+                        f"{label} repeats {format_date(entry.work_date)}, "
+                        f"already used on {seen[entry.work_date]}."
+                    )
+                else:
+                    seen[entry.work_date] = label
                 continue
 
             if expected_date > sheet.form_date:
@@ -183,13 +292,6 @@ def review(sheet: Timesheet) -> list[str]:
                 )
             elif entry.work_date.strftime("%A") != entry.day_name:
                 issues.append(f"{label} date does not fall on {entry.day_name}.")
-
-            if entry.start != DEFAULT_START or entry.finish != DEFAULT_FINISH:
-                issues.append(
-                    f"{label} hours are {entry.start or 'blank'}-"
-                    f"{entry.finish or 'blank'}, expected "
-                    f"{DEFAULT_START}-{DEFAULT_FINISH}."
-                )
 
             if entry.work_date in seen:
                 issues.append(
@@ -223,10 +325,15 @@ def render_text(sheet: Timesheet, issues: list[str]) -> str:
         lines.append(f"WEEK {week_number}")
         lines.append(f"{'Day':<12}{'Date':<14}{'Start':<10}Finish")
         for entry in week:
+            start, finish = shown_times(entry)
             lines.append(
                 f"{entry.day_name:<12}{format_date(entry.work_date):<14}"
-                f"{entry.start:<10}{entry.finish}"
+                f"{start:<10}{finish}"
             )
+        worked, vacation, holidays = summarize_pairs(
+            [shown_times(entry) for entry in week]
+        )
+        lines.append(totals_text(worked, vacation, holidays))
         lines.append("")
     lines.append(f"Reason: {sheet.reason}")
     lines.append(f"Employee signature: {sheet.employee}")
@@ -251,14 +358,16 @@ def render_html(sheet: Timesheet) -> str:
         body = []
         for entry in week:
             shade = not entry.worked
+            start, finish = shown_times(entry)
             body.append(
                 "<tr>"
                 f"{cell(entry.day_name, shade)}"
                 f"{cell(format_date(entry.work_date), shade)}"
-                f"{cell(entry.start, shade)}"
-                f"{cell(entry.finish, shade)}"
+                f"{cell(start, shade)}"
+                f"{cell(finish, shade)}"
                 "</tr>"
             )
+        worked, vacation, holidays = summarize_pairs([shown_times(entry) for entry in week])
         return f"""
         <table class="week">
           <thead>
@@ -273,6 +382,9 @@ def render_html(sheet: Timesheet) -> str:
           <tbody>
             {''.join(body)}
           </tbody>
+          <tfoot>
+            <tr><td class="totals" colspan="4">{html.escape(totals_text(worked, vacation, holidays))}</td></tr>
+          </tfoot>
         </table>
         """
 
@@ -366,6 +478,7 @@ def render_html(sheet: Timesheet) -> str:
     }}
     table.week th {{ background: #d9e2f3; }}
     table.week td:first-child, table.week th:first-child {{ text-align: left; }}
+    td.totals {{ text-align: left; font-size: 9pt; background: #eef3fb; }}
     td.shade {{ background: #eef3fb; height: 22px; }}
     .reason {{
       border: 1px solid #222;
@@ -1139,6 +1252,48 @@ def self_check() -> None:
     assert week1["Saturday"].work_date is None
     assert all(row.work_date is None for row in sample.weeks[1])
     assert review(sample) == []
+    assert span_hours("9.00AM", "5.00PM") == 8
+    assert day_hours("Holiday", "") == (0.0, 0.0, 7.0)
+    assert day_hours("PTO", "") == (0.0, 7.0, 0.0)
+    assert day_hours("9.00AM", "1.00PM") == (4.0, 0.0, 0.0)
+    assert summarize_pairs([("9.00AM", "5.00PM"), ("Vacation", ""), ("Holiday", "")]) == (8.0, 7.0, 7.0)
+    from dataclasses import replace
+    holiday_weeks = []
+    for week in sample.weeks:
+        holiday_weeks.append(tuple(
+            replace(entry, start="", finish="", absence="holiday")
+            if entry.day_name == "Friday" and entry.work_date == date(2026, 10, 23)
+            else entry
+            for entry in week
+        ))
+    holiday_sheet = replace(sample, weeks=(holiday_weeks[0], holiday_weeks[1]))
+    assert review(holiday_sheet) == []
+    typed_leave = replace(
+        sample,
+        weeks=(
+            tuple(
+                replace(entry, start="Holiday", finish="PTO")
+                if entry.day_name == "Friday" and entry.work_date == date(2026, 10, 23)
+                else entry
+                for entry in sample.weeks[0]
+            ),
+            sample.weeks[1],
+        ),
+    )
+    assert review(typed_leave) == []
+    assert "Holiday" in render_html(holiday_sheet)
+    future_weeks = []
+    for week_index, week in enumerate(sample.weeks):
+        rows = []
+        for entry in week:
+            if week_index == 1 and entry.day_name == "Monday":
+                rows.append(replace(entry, work_date=date(2026, 10, 26), start="", finish="", absence="vacation"))
+            else:
+                rows.append(entry)
+        future_weeks.append(tuple(rows))
+    future_sheet = replace(sample, weeks=(future_weeks[0], future_weeks[1]))
+    assert review(future_sheet) == []
+    assert "Vacation" in render_html(future_sheet)
 
     html_doc = render_html(sample)
     approval_row = html_doc.split("Supervisor's Approval", 1)[1].split("</tr>", 1)[0]
