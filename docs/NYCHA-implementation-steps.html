@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>NYCHA time sheet implementation steps</title>
+  <style>
+    @page { size: letter; margin: 0.7in; }
+    html { color-scheme: light; }
+    body { margin: 0 auto; max-width: 760px; padding: 40px 24px 64px; color: #1a1a1a; background: #fff; font: 16px/1.45 Georgia, "Times New Roman", serif; }
+    h1 { font-size: 28px; line-height: 1.2; margin: 0 0 8px; }
+    h2 { font-size: 20px; margin: 28px 0 8px; }
+    h3 { font-size: 16px; margin: 18px 0 6px; }
+    p, li { margin: 0 0 8px; }
+    ol, ul { margin: 0 0 12px; padding-left: 1.3em; }
+    .meta { color: #333; margin-bottom: 18px; }
+    table { width: 100%; border-collapse: collapse; margin: 8px 0 16px; font-family: "Segoe UI", Calibri, sans-serif; font-size: 14px; }
+    th, td { border: 1px solid #222; padding: 6px 8px; text-align: left; vertical-align: top; }
+    th { background: #d9e2f3; }
+    code { font-family: Consolas, monospace; font-size: 0.92em; }
+    .note { background: #eef3fb; border: 1px solid #222; padding: 10px 12px; margin: 12px 0; }
+  </style>
+</head>
+<body>
+  <h1>Implementing the alternate time sheet inside NYCHA</h1>
+  <p class="meta">Special Bi-Weekly Alternate Time Sheet, form NYCHA 015.210A (Rev. 5/07). This describes the working prototype and the steps a location follows to use it.</p>
+
+  <div class="note">
+    <p>The prototype records the sheet, the Kronos ID, the hours, and a digital signature stamp. It does not post time into Kronos, and the stamp is a visual record. It is not a city certificate.</p>
+  </div>
+
+  <h2>1. Who takes part</h2>
+  <table>
+    <tr><th>Person</th><th>Permission</th><th>Work they do</th></tr>
+    <tr><td>Employee</td><td>Submit</td><td>Fills the sheet, signs, and sends it to the supervisor.</td></tr>
+    <tr><td>Supervisor</td><td>Approve</td><td>Reviews the sheet, signs to approve, or sends it back with a note.</td></tr>
+    <tr><td>Admin</td><td>Manage</td><td>Creates user ids and sets who can submit, approve, or manage. One person can hold more than one permission.</td></tr>
+    <tr><td>Timekeeper</td><td>Named on the form</td><td>The location keeps the signed sheet for timekeeping audits, as the form already says.</td></tr>
+  </table>
+  <p>Demo accounts on a new local site are employee <code>divya</code> / <code>timesheet</code>, supervisor <code>supervisor</code> / <code>approve</code>, and admin <code>admin</code> / <code>manage</code>. A NYCHA pilot should replace these with real user ids.</p>
+
+  <h2>2. Where it runs</h2>
+  <ol>
+    <li>On a NYCHA computer, run <code>python timesheet_app.py</code> and open <code>http://127.0.0.1:8766</code>. Sheets stay in <code>data/timesheets.json</code> on that computer.</li>
+    <li>The public test page, <code>https://divyarpanicker26.github.io/timesheet/</code>, is only a demonstration. Each tester’s sheets stay in that person’s browser. It is not a shared NYCHA queue.</li>
+  </ol>
+
+  <h2>3. Employee steps</h2>
+  <ol>
+    <li>Sign in with an account that has Submit permission.</li>
+    <li>Open a new time sheet. The form date defaults to today. The period start must be the Sunday that begins the bi-weekly period.</li>
+    <li>Enter the timekeeper name and the Kronos ID. The Kronos ID is required on every save and must be 4 to 10 digits.</li>
+    <li>For each worked weekday, type the date as <code>MM/DD/YYYY</code> and the start and finish, such as <code>9.00AM</code> and <code>5.00PM</code>.</li>
+    <li>For a day away from work, type <code>Holiday</code>, <code>PTO</code>, or <code>Vacation</code> in the start or finish column. Leave weekends blank unless that day was actually worked.</li>
+    <li>Check the totals under each week. A Holiday, Vacation, or PTO day counts as 7.00 hours. A start and finish time add up from the clock, so <code>9.00AM</code> to <code>5.00PM</code> is 8.00 worked hours.</li>
+    <li>Confirm the reason. The usual reason is <code>Approved remote work</code>.</li>
+    <li>Choose Sign. That saves a draft and opens the digital signature page. Signing records the employee’s own name and the date and time. It does not submit the sheet.</li>
+    <li>Return to the sheet, check the certification box, and choose Submit to supervisor.</li>
+    <li>The employee can still choose Edit hours until the supervisor has signed. After approval, the sheet can be changed only if the supervisor sends it back.</li>
+  </ol>
+  <p>Week 2 can stay blank when the employee is reporting only the first week. Fill Week 2 when the sheet covers both weeks.</p>
+
+  <h2>4. Supervisor steps</h2>
+  <ol>
+    <li>Sign in with an account that has Approve permission. The queue lists submitted sheets first, then returned sheets, then approved sheets. Drafts stay with the employee.</li>
+    <li>Open the sheet. Read the hours, the Kronos ID, the reason, and the week totals.</li>
+    <li>Read the pattern check. It compares weekday dates with the period. A warning does not stop approval. The supervisor decides.</li>
+    <li>To approve, choose Sign on the queue or on the supervisor line, then Sign and approve. The stamp uses the signed-in supervisor’s name. The employee cannot sign the supervisor line.</li>
+    <li>To send it back, type a note and choose Return to employee. That clears the supervisor signature so the employee can correct the sheet and submit it again.</li>
+  </ol>
+
+  <h2>5. Admin steps</h2>
+  <ol>
+    <li>Sign in with an account that has Manage permission.</li>
+    <li>Create a user id, a display name, a password, and at least one permission: Submit, Approve, or Manage.</li>
+    <li>Change permissions when a person’s job changes. The last person with Manage permission cannot lose that permission. The admin screen does not delete users.</li>
+  </ol>
+
+  <h2>6. What the location keeps</h2>
+  <ol>
+    <li>After approval, download the PDF from the sheet. The PDF includes the grid, the week totals, the employee stamp, and the supervisor stamp.</li>
+    <li>The form says the original is kept at the location for timekeeping audits. Give that PDF to the timekeeper named on the sheet.</li>
+    <li>The Kronos ID on the sheet identifies the employee. Entering it here does not update the Kronos time clock or payroll.</li>
+  </ol>
+
+  <h2>7. Steps to move from the prototype to NYCHA use</h2>
+  <ol>
+    <li>Timekeeping confirms that this flow matches form 015.210A and that a full Holiday, Vacation, or PTO day is 7 hours.</li>
+    <li>Pick one location, a small set of employees, their supervisor, and the timekeeper.</li>
+    <li>Replace the demo passwords. Create one account per person and assign only the permissions that person needs.</li>
+    <li>Run the site on a computer the location controls, not on the public test page.</li>
+    <li>Have each employee submit one real alternate sheet for a period when the Kronos clock was not used.</li>
+    <li>The supervisor approves or returns that sheet. The timekeeper files the PDF.</li>
+    <li>Before wider use, host the site on the NYCHA network, use NYCHA sign-in, and store the sheets where audit staff can retrieve them. Connecting the Kronos ID to the payroll system is a separate step and is not part of this prototype.</li>
+  </ol>
+
+  <h2>8. Files that carry the implementation</h2>
+  <table>
+    <tr><th>File</th><th>Role</th></tr>
+    <tr><td><code>timesheet_app.py</code></td><td>Sign-in, the form, validation, signatures, and the supervisor queue.</td></tr>
+    <tr><td><code>generate_timesheet.py</code></td><td>The form layout, the 7-hour leave totals, the pattern check, and the PDF.</td></tr>
+    <tr><td><code>docs/index.html</code></td><td>The public browser demonstration.</td></tr>
+  </table>
+  <p>The site uses the Python standard library. Open it by running <code>python timesheet_app.py</code>.</p>
+</body>
+</html>
