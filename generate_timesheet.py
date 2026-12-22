@@ -192,8 +192,10 @@ def build_timesheet(
         rows: list[DayEntry] = []
         for offset, day_name in enumerate(DAY_NAMES):
             current = week_start + timedelta(days=offset)
-            if day_name in WEEKEND or current > form_date:
+            if day_name in WEEKEND:
                 rows.append(DayEntry(day_name, None, "", ""))
+            elif current > form_date:
+                rows.append(DayEntry(day_name, current, "", ""))
             else:
                 rows.append(DayEntry(day_name, current, start_time, finish_time))
         weeks.append(tuple(rows))
@@ -275,10 +277,24 @@ def review(sheet: Timesheet) -> list[str]:
                 continue
 
             if expected_date > sheet.form_date:
-                if entry.worked:
+                if entry.start or entry.finish or entry.absence:
                     issues.append(
-                        f"{label} is after the form date and must stay blank."
+                        f"{label} is after the form date and the hours must stay blank."
                     )
+                if entry.work_date and entry.work_date != expected_date:
+                    issues.append(
+                        f"{label} date is {format_date(entry.work_date)}, "
+                        f"expected {format_date(expected_date)}."
+                    )
+                elif entry.work_date and entry.work_date.strftime("%A") != entry.day_name:
+                    issues.append(f"{label} date does not fall on {entry.day_name}.")
+                elif entry.work_date in seen:
+                    issues.append(
+                        f"{label} repeats {format_date(entry.work_date)}, "
+                        f"already used on {seen[entry.work_date]}."
+                    )
+                elif entry.work_date:
+                    seen[entry.work_date] = label
                 continue
 
             if not entry.worked:
@@ -1250,7 +1266,13 @@ def self_check() -> None:
     assert week1["Friday"].finish == "5.00PM"
     assert week1["Sunday"].work_date is None
     assert week1["Saturday"].work_date is None
-    assert all(row.work_date is None for row in sample.weeks[1])
+    week2 = {row.day_name: row for row in sample.weeks[1]}
+    assert week2["Monday"].work_date == date(2026, 10, 26)
+    assert week2["Friday"].work_date == date(2026, 10, 30)
+    assert week2["Monday"].start == ""
+    assert week2["Monday"].finish == ""
+    assert week2["Sunday"].work_date is None
+    assert week2["Saturday"].work_date is None
     assert review(sample) == []
     assert span_hours("9.00AM", "5.00PM") == 8
     assert day_hours("Holiday", "") == (0.0, 0.0, 7.0)
@@ -1375,7 +1397,7 @@ def self_check() -> None:
     assert current_pdf.matches
     assert prior_pdf.matches
     assert prior_pdf.sheet is not None
-    assert sum(1 for week in prior_pdf.sheet.weeks for row in week if row.worked) == 10
+    assert sum(1 for week in prior_pdf.sheet.weeks for row in week if row.start or row.finish) == 10
     assert not wrong_pdf.matches
     assert any("Friday" in issue and "10/22/2026" in issue for issue in wrong_pdf.issues)
 

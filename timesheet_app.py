@@ -888,7 +888,7 @@ def paper_block(record: dict, editable: bool, supervisor_sign_href: str = "") ->
       <li>The original of this form will be kept on file by my location for future reference during timekeeping audits.</li>
     </ol>
     <p>I certify that the time(s) stated below correctly reflect(s) my attendance for the following days.</p>
-    {"<p class='fine no-print'>Type the date, then a start and finish time such as 9.00AM and 5.00PM, or Holiday, PTO, or Vacation. Each week shows worked hours, vacation hours, and holiday hours. A Holiday, Vacation, or PTO day counts as 7 hours.</p>" if editable else ""}
+    {"<p class='fine no-print'>Monday through Friday dates are filled in. Type a start and finish time such as 9.00AM and 5.00PM, or Holiday, PTO, or Vacation. Each week shows worked hours, vacation hours, and holiday hours. A Holiday, Vacation, or PTO day counts as 7 hours.</p>" if editable else ""}
     {grid}
     <div class="reason"><strong>Reason for not using my Kronos identification card:</strong><br>{reason}</div>
     <table class="sign">

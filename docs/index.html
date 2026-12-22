@@ -132,7 +132,8 @@ function blankWeeks() {
 function buildWeeks(formDate, periodStart) {
   return [0, 1].map((week) => DAY_NAMES.map((day, offset) => {
     const current = addDays(periodStart, week * 7 + offset);
-    if (WEEKEND.has(day) || current > formDate) return { day, date: "", start: "", finish: "" };
+    if (WEEKEND.has(day)) return { day, date: "", start: "", finish: "" };
+    if (current > formDate) return { day, date: iso(current), start: "", finish: "" };
     return { day, date: iso(current), start: START, finish: FINISH };
   }));
 }
@@ -226,7 +227,10 @@ function review(record) {
         return;
       }
       if (expected > formDate) {
-        if (entry.date) issues.push(label + " is after the form date and must stay blank.");
+        if (entry.start || entry.finish || absence) issues.push(label + " is after the form date and the hours must stay blank.");
+        if (entry.date && entry.date !== iso(expected)) issues.push(label + " date is " + formatDate(entry.date) + ", expected " + formatDate(iso(expected)) + ".");
+        else if (entry.date && seen[entry.date]) issues.push(label + " repeats " + formatDate(entry.date) + ", already used on " + seen[entry.date] + ".");
+        else if (entry.date) seen[entry.date] = label;
         return;
       }
       if (!entry.date) {
@@ -331,7 +335,7 @@ function paperBlock(record, editable, signHref) {
     + "<table class='meta'><tr><td>" + field("timekeeper", "TO, Timekeeper", record.timekeeper || "", "text", editable) + "</td><td>" + field("kronos_id", "Kronos ID #", record.kronos_id || "", "text", editable) + "</td></tr><tr><td colspan='2'><strong>FROM</strong> " + esc(record.employee_name) + "</td></tr></table>"
     + "<p><strong>SUBJECT:</strong> SPECIAL BI-WEEKLY ALTERNATE TIME SHEET</p><p>I understand:</p><ol><li>My ID card serves two purposes. It is the official NYCHA employee identification card as well as a time card. My ID card is to be carried at all times during working hours.</li><li>The original of this form will be kept on file by my location for future reference during timekeeping audits.</li></ol>"
     + "<p>I certify that the time(s) stated below correctly reflect(s) my attendance for the following days.</p>"
-    + (editable ? "<p class='fine no-print'>Type the date, then a start and finish time such as 9.00AM and 5.00PM, or Holiday, PTO, or Vacation. Each week shows worked hours, vacation hours, and holiday hours. A Holiday, Vacation, or PTO day counts as 7 hours.</p>" : "")
+    + (editable ? "<p class='fine no-print'>Monday through Friday dates are filled in. Type a start and finish time such as 9.00AM and 5.00PM, or Holiday, PTO, or Vacation. Each week shows worked hours, vacation hours, and holiday hours. A Holiday, Vacation, or PTO day counts as 7 hours.</p>" : "")
     + "<table class='grid'><tr><td>" + weekTable(record.weeks, 0, editable) + "</td><td>" + weekTable(record.weeks, 1, editable) + "</td></tr></table>"
     + "<div class='reason'><strong>Reason for not using my Kronos identification card:</strong><br>" + reason + "</div>"
     + "<table class='sign'><tr><td>Employee's Signature <span class='line'>" + employeeLine + "</span></td><td>Date <span class='line'>" + (signed ? esc(formatDate(record.form_date)) : "________") + "</span></td></tr>"
