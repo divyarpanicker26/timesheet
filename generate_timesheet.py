@@ -181,8 +181,12 @@ def build_timesheet(
     start_time: str = DEFAULT_START,
     finish_time: str = DEFAULT_FINISH,
     fill_hours: bool = True,
+    fill_week1_hours: bool = False,
 ) -> Timesheet:
-    """Fill weekday dates. Hours are filled through form_date when fill_hours is true."""
+    """Fill weekday dates. Hours are filled through form_date when fill_hours is true.
+
+    fill_week1_hours fills Week 1 Monday through Friday with the start and finish times.
+    """
     start = period_start or sunday_on_or_before(form_date)
     if start.strftime("%A") != "Sunday":
         raise ValueError(f"period start must be a Sunday, got {start.isoformat()}")
@@ -195,6 +199,8 @@ def build_timesheet(
             current = week_start + timedelta(days=offset)
             if day_name in WEEKEND:
                 rows.append(DayEntry(day_name, None, "", ""))
+            elif fill_week1_hours and week_index == 0:
+                rows.append(DayEntry(day_name, current, start_time, finish_time))
             elif fill_hours and current <= form_date:
                 rows.append(DayEntry(day_name, current, start_time, finish_time))
             else:
@@ -278,7 +284,7 @@ def review(sheet: Timesheet) -> list[str]:
                 continue
 
             if expected_date > sheet.form_date:
-                if entry.start or entry.finish or entry.absence:
+                if week_number != 1 and (entry.start or entry.finish or entry.absence):
                     issues.append(
                         f"{label} is after the form date and the hours must stay blank."
                     )
@@ -1337,6 +1343,21 @@ def self_check() -> None:
     assert worked[-1] == date(2026, 10, 30)
     assert len(worked) == 10
     assert review(full) == []
+
+    web = build_timesheet(
+        form_date=date(2026, 12, 22),
+        period_start=date(2026, 12, 20),
+        fill_hours=False,
+        fill_week1_hours=True,
+    )
+    web_week1 = {row.day_name: row for row in web.weeks[0]}
+    web_week2 = {row.day_name: row for row in web.weeks[1]}
+    for day_name in ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday"):
+        assert web_week1[day_name].start == "9.00AM"
+        assert web_week1[day_name].finish == "5.00PM"
+        assert web_week2[day_name].start == ""
+        assert web_week2[day_name].finish == ""
+    assert review(web) == []
 
     try:
         build_timesheet(form_date=date(2026, 10, 23), period_start=date(2026, 10, 19))

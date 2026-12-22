@@ -44,6 +44,9 @@
   .badge.returned { color: #9b1c1c; }
   .sign-btn { display: inline-block; margin: 0 4px 2px; padding: 1px 8px; border: 0; border-radius: 3px; background: #c2410c; color: white; font-family: "Segoe UI", Calibri, sans-serif; font-size: 11px; font-weight: 700; line-height: 1.4; cursor: pointer; text-decoration: none; vertical-align: middle; }
   .sig-preview { margin: 18px 0; padding: 16px; background: white; border: 1px solid #d5deea; border-radius: 8px; }
+  .card.sign-card { max-width: 640px; }
+  canvas.pad { width: min(520px, 100%); height: 140px; border: 1px solid #222; background: white; touch-action: none; cursor: crosshair; }
+  .pad-error { color: #9b1c1c; margin: 6px 0 0; }
   .paper { padding: 28px 32px 36px; font-family: "Times New Roman", Times, serif; }
   .paper h1, .paper h2 { text-align: center; margin: 0; letter-spacing: .02em; }
   .paper h1 { font-size: 22px; }
@@ -131,6 +134,7 @@ function buildWeeks(formDate, periodStart) {
   return [0, 1].map((week) => DAY_NAMES.map((day, offset) => {
     const current = addDays(periodStart, week * 7 + offset);
     if (WEEKEND.has(day)) return { day, date: "", start: "", finish: "" };
+    if (week === 0) return { day, date: iso(current), start: "9.00AM", finish: "5.00PM" };
     return { day, date: iso(current), start: "", finish: "" };
   }));
 }
@@ -224,7 +228,7 @@ function review(record) {
         return;
       }
       if (expected > formDate) {
-        if (entry.start || entry.finish || absence) issues.push(label + " is after the form date and the hours must stay blank.");
+        if (weekIndex !== 0 && (entry.start || entry.finish || absence)) issues.push(label + " is after the form date and the hours must stay blank.");
         if (entry.date && entry.date !== iso(expected)) issues.push(label + " date is " + formatDate(entry.date) + ", expected " + formatDate(iso(expected)) + ".");
         else if (entry.date && seen[entry.date]) issues.push(label + " repeats " + formatDate(entry.date) + ", already used on " + seen[entry.date] + ".");
         else if (entry.date) seen[entry.date] = label;
@@ -254,6 +258,14 @@ function patternBox(issues) {
 function signatureImage(data) {
   if (!String(data).startsWith("data:image/png;base64,")) return "";
   return "<img class='signature' alt='Drawn signature' src='" + esc(data) + "'>";
+}
+function employeeHasSigned(record) {
+  if (record.employee_sign_method === "digital" && record.employee_signed_at) return true;
+  return String(record.employee_signature || "").startsWith("data:image/png;base64,");
+}
+function supervisorHasSigned(record) {
+  if (record.supervisor_sign_method === "digital" && record.supervisor_name) return true;
+  return String(record.supervisor_signature || "").startsWith("data:image/png;base64,");
 }
 function weekTable(weeks, weekIndex, editable) {
   const rows = weeks[weekIndex].map((row, dayIndex) => {
@@ -309,15 +321,18 @@ function digitalLine(name, when) {
   return "<span class='sig-block'><span class='sig-script'>" + esc(name) + "</span><span class='sig-stamp'><span>Digitally signed by " + esc(name) + "</span>" + dateLine + "</span></span>";
 }
 function paperBlock(record, editable, signHref) {
-  const signed = ["submitted", "approved", "returned"].includes(record.status) || (record.employee_sign_method === "digital" && record.employee_signed_at);
+  const signed = ["submitted", "approved", "returned"].includes(record.status) || employeeHasSigned(record);
   let employeeLine = "________";
-  if (editable && record.employee_sign_method === "digital" && record.employee_signed_at) employeeLine = digitalLine(record.employee_name, record.employee_signed_at || record.employee_sign_date);
+  if (signatureImage(record.employee_signature) && record.employee_sign_method !== "digital") employeeLine = signatureImage(record.employee_signature) + "<span class='sig-name'>" + esc(record.employee_name) + "</span>";
+  else if (editable && record.employee_sign_method === "digital" && record.employee_signed_at) employeeLine = digitalLine(record.employee_name, record.employee_signed_at || record.employee_sign_date);
   else if (editable) employeeLine = "<button class='sign-btn no-print' name='action' value='sign' type='submit'>Sign</button>";
   else if (record.employee_sign_method === "digital") employeeLine = digitalLine(record.employee_name, record.employee_signed_at || record.employee_sign_date);
   else if (signatureImage(record.employee_signature)) employeeLine = signatureImage(record.employee_signature) + "<span class='sig-name'>" + esc(record.employee_name) + "</span>";
   else if (signed) employeeLine = esc(record.employee_name);
   const supervisorImage = signatureImage(record.supervisor_signature);
-  const supervisorLine = record.supervisor_sign_method === "digital" && record.supervisor_name
+  const supervisorLine = supervisorImage && record.supervisor_sign_method !== "digital"
+    ? supervisorImage + "<span class='sig-name'>" + esc(record.supervisor_name) + "</span>"
+    : record.supervisor_sign_method === "digital" && record.supervisor_name
     ? digitalLine(record.supervisor_name, record.supervisor_signed_at || record.supervisor_date)
     : signHref
     ? "<button type='button' class='sign-btn no-print' data-go='" + signHref + "'>Sign</button>"
@@ -332,7 +347,7 @@ function paperBlock(record, editable, signHref) {
     + "<table class='meta'><tr><td>" + field("timekeeper", "TO, Timekeeper", record.timekeeper || "", "text", editable) + "</td><td>" + field("kronos_id", "Kronos ID #", record.kronos_id || "", "text", editable) + "</td></tr><tr><td colspan='2'><strong>FROM</strong> " + esc(record.employee_name) + "</td></tr></table>"
     + "<p><strong>SUBJECT:</strong> SPECIAL BI-WEEKLY ALTERNATE TIME SHEET</p><p>I understand:</p><ol><li>My ID card serves two purposes. It is the official NYCHA employee identification card as well as a time card. My ID card is to be carried at all times during working hours.</li><li>The original of this form will be kept on file by my location for future reference during timekeeping audits.</li></ol>"
     + "<p>I certify that the time(s) stated below correctly reflect(s) my attendance for the following days.</p>"
-    + (editable ? "<p class='fine no-print'>Monday through Friday dates are filled in. Type the start and finish time, or Holiday, PTO, or Vacation. Each week shows worked hours, vacation hours, and holiday hours. A Holiday, Vacation, or PTO day counts as 7 hours.</p>" : "")
+    + (editable ? "<p class='fine no-print'>Week 1 Monday through Friday are filled with 9.00AM to 5.00PM. Week 2 dates are filled in. Type a start and finish, or Holiday, PTO, or Vacation. Each week shows worked hours, vacation hours, and holiday hours. A Holiday, Vacation, or PTO day counts as 7 hours.</p>" : "")
     + "<table class='grid'><tr><td>" + weekTable(record.weeks, 0, editable) + "</td><td>" + weekTable(record.weeks, 1, editable) + "</td></tr></table>"
     + "<div class='reason'><strong>Reason for not using my Kronos identification card:</strong><br>" + reason + "</div>"
     + "<table class='sign'><tr><td>Employee's Signature <span class='line'>" + employeeLine + "</span></td><td>Date <span class='line'>" + (signed ? esc(formatDate(record.form_date)) : "________") + "</span></td></tr>"
@@ -374,7 +389,7 @@ function queuePage(user) {
   const sheets = db.sheets.filter((sheet) => sheet.status !== "draft").slice().sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9) || b.id - a.id);
   const rows = sheets.map((sheet) => {
     const pattern = review(sheet).length ? "Needs correction" : "Matches";
-    const sign = sheet.status === "submitted" && sheet.supervisor_sign_method !== "digital"
+    const sign = sheet.status === "submitted" && !supervisorHasSigned(sheet)
       ? " · <button type='button' class='sign-btn' data-go='#/sheet/" + sheet.id + "/sign'>Sign</button>"
       : "";
     return "<tr><td>" + esc(sheet.employee_name) + "</td><td>" + esc(formatDate(sheet.form_date)) + "</td><td>" + pattern + "</td><td>" + statusBadge(sheet.status) + "</td><td><button type='button' data-go='#/sheet/" + sheet.id + "'>Review</button>" + sign + " · <button type='button' data-print='" + sheet.id + "'>Download PDF</button></td></tr>";
@@ -382,7 +397,7 @@ function queuePage(user) {
   const table = sheets.length
     ? "<table class='list'><thead><tr><th>Employee</th><th>Form date</th><th>Pattern</th><th>Status</th><th></th></tr></thead><tbody>" + rows + "</tbody></table>"
     : "<p class='muted'>No time sheets have been submitted.</p>";
-  return page(user, "<h1>Supervisor queue</h1><p class='muted'>Open a sheet to review the hours. Sign opens the digital signature page and approves that sheet.</p>" + table);
+  return page(user, "<h1>Supervisor queue</h1><p class='muted'>Open a sheet to review the hours. Sign opens a page where you can draw your signature and approve that sheet.</p>" + table);
 }
 function choices(selected) {
   return PERMS.map(([key, label]) => "<label class='choice'><input type='checkbox' name='perm_" + key + "' value='yes'" + (selected.includes(key) ? " checked" : "") + "> " + esc(label) + "</label>").join("");
@@ -401,7 +416,7 @@ function detailPage(user, record, error) {
   const issues = review(record);
   const note = record.return_note && record.status === "returned" ? "<div class='warnbox'>Returned: " + esc(record.return_note) + "</div>" : "";
   let controls = error ? "<div class='error no-print'>" + esc(error) + "</div>" : "";
-  const signHref = can(user, "approve") && record.status === "submitted" && record.supervisor_sign_method !== "digital" ? "#/sheet/" + record.id + "/sign" : "";
+  const signHref = can(user, "approve") && record.status === "submitted" && !supervisorHasSigned(record) ? "#/sheet/" + record.id + "/sign" : "";
   if (can(user, "approve") && record.status === "submitted") {
     controls += "<div class='no-print'><form id='return-form' data-id='" + record.id + "'><label for='note'>Note if you are sending it back</label><textarea id='note' name='note' placeholder='What needs to change'></textarea><button class='warn' type='submit'>Return to employee</button></form></div>";
   }
@@ -427,16 +442,76 @@ function selectedPermissions(form) {
   return PERMS.map(([key]) => key).filter((key) => form.elements["perm_" + key] && form.elements["perm_" + key].checked);
 }
 function signaturePage(user, record) {
-  const employee = can(user, "submit") && record.employee_id === user.id && (record.status === "draft" || record.status === "returned");
-  const supervisor = can(user, "approve") && record.status === "submitted";
+  const employee = can(user, "submit") && record.employee_id === user.id && canEdit(user, record) && !employeeHasSigned(record);
+  const supervisor = can(user, "approve") && record.status === "submitted" && !supervisorHasSigned(record);
   if (!employee && !supervisor) return page(user, "<div class='card'>This time sheet cannot be signed.</div>");
   const role = employee ? "employee" : "supervisor";
   const note = role === "supervisor"
-    ? "Signing records this on the supervisor line and approves the time sheet."
-    : "Signing records this on the employee line. Submit the time sheet afterward.";
+    ? "Draw your signature. Saving it records this on the supervisor line and approves the time sheet."
+    : "Draw your signature. Saving it records this on the employee line. Submit the time sheet afterward.";
   const back = role === "supervisor" ? "#/sheet/" + record.id : "#/sheet/" + record.id + "/edit";
   const button = role === "supervisor" ? "Sign and approve" : "Sign";
-  return page(user, "<section class='card'><h1>Digital signature</h1><p>" + esc(note) + "</p><div class='sig-preview'>" + digitalLine(user.name, signedNow()) + "</div><form id='sign-form' data-id='" + record.id + "' data-role='" + role + "'><button class='primary' type='submit'>" + button + "</button></form><p><button type='button' data-go='" + back + "'>Back to the time sheet</button></p></section>");
+  return page(user, "<section class='card sign-card'><h1>Sign</h1><p>" + esc(note) + "</p><form id='sign-form' data-id='" + record.id + "' data-role='" + role + "'><canvas class='pad' id='sign-pad' width='520' height='140'></canvas><div><button type='button' class='secondary' id='sign-pad-clear'>Clear</button></div><p class='pad-error' id='sign-pad-error' hidden>Draw your signature before continuing.</p><input type='hidden' name='signature' id='signature'><button class='primary' type='submit'>" + button + "</button></form><p><button type='button' data-go='" + back + "'>Back to the time sheet</button></p></section>");
+}
+function attachPad(canvasId, inputId, formId) {
+  const canvas = document.getElementById(canvasId);
+  const input = document.getElementById(inputId);
+  const form = document.getElementById(formId);
+  if (!canvas || !input || !form) return;
+  const ctx = canvas.getContext("2d");
+  ctx.lineWidth = 2.4;
+  ctx.lineCap = "round";
+  ctx.strokeStyle = "#111";
+  let drawing = false;
+  function point(event) {
+    const rect = canvas.getBoundingClientRect();
+    const source = event.touches ? event.touches[0] : event;
+    return {
+      x: (source.clientX - rect.left) * canvas.width / rect.width,
+      y: (source.clientY - rect.top) * canvas.height / rect.height
+    };
+  }
+  function start(event) {
+    event.preventDefault();
+    drawing = true;
+    const p = point(event);
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y);
+  }
+  function move(event) {
+    if (!drawing) return;
+    event.preventDefault();
+    const p = point(event);
+    ctx.lineTo(p.x, p.y);
+    ctx.stroke();
+  }
+  function stop() { drawing = false; }
+  canvas.addEventListener("mousedown", start);
+  canvas.addEventListener("mousemove", move);
+  window.addEventListener("mouseup", stop);
+  canvas.addEventListener("touchstart", start, {passive: false});
+  canvas.addEventListener("touchmove", move, {passive: false});
+  canvas.addEventListener("touchend", stop);
+  const clear = document.getElementById(canvasId + "-clear");
+  if (clear) {
+    clear.addEventListener("click", () => {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      input.value = "";
+    });
+  }
+  form.addEventListener("submit", (event) => {
+    const probe = document.createElement("canvas");
+    probe.width = canvas.width;
+    probe.height = canvas.height;
+    if (canvas.toDataURL() === probe.toDataURL()) {
+      event.preventDefault();
+      event.stopPropagation();
+      const message = document.getElementById(canvasId + "-error");
+      if (message) message.hidden = false;
+      return;
+    }
+    input.value = canvas.toDataURL("image/png");
+  });
 }
 function go(hash) { location.hash = hash; }
 function findSheet(id) { return db.sheets.find((sheet) => sheet.id === Number(id)); }
@@ -492,6 +567,7 @@ function render() {
   document.getElementById("app").innerHTML = html;
   const print = document.getElementById("print-sheet");
   if (print) print.addEventListener("click", () => window.print());
+  attachPad("sign-pad", "signature", "sign-form");
 }
 function queueOrAdmin(user) {
   if (can(user, "approve")) return queuePage(user);
@@ -610,7 +686,7 @@ function kronosError(value) {
 function canEdit(user, sheet) {
   if (!sheet || !can(user, "submit") || sheet.employee_id !== user.id) return false;
   if (sheet.status === "draft" || sheet.status === "returned") return true;
-  return sheet.status === "submitted" && sheet.supervisor_sign_method !== "digital";
+  return sheet.status === "submitted" && !supervisorHasSigned(sheet);
 }
 function saveSheet(user, form, submitter) {
   const action = submitter && submitter.value ? submitter.value : "submit";
@@ -651,9 +727,9 @@ function saveSheet(user, form, submitter) {
   const kronosProblem = kronosError(record.kronos_id);
   if (kronosProblem) errors.push(kronosProblem);
   if (action === "submit" && !form.elements.certify.checked) errors.push("Check the certification box before submitting.");
-  if (action === "submit" && !(record.employee_sign_method === "digital" && record.employee_signed_at)) errors.push("Use the Sign button before submitting.");
+  if (action === "submit" && !employeeHasSigned(record)) errors.push("Use the Sign button before submitting.");
   if (action === "sign" && !errors.length) {
-    record.status = existing && existing.status === "returned" ? "returned" : "draft";
+    record.status = existing && (existing.status === "returned" || existing.status === "submitted") ? existing.status : "draft";
     if (existing) Object.assign(existing, record);
     else { record.id = db.next_id++; db.sheets.push(record); }
     persist();
@@ -675,10 +751,16 @@ function saveSheet(user, form, submitter) {
 function applySignPage(user, form) {
   const sheet = findSheet(form.dataset.id);
   if (!sheet) { go("#/home"); return; }
+  const image = valueOf(form, "signature");
+  if (!signatureImage(image)) {
+    const message = document.getElementById("sign-pad-error");
+    if (message) message.hidden = false;
+    return;
+  }
   if (form.dataset.role === "supervisor") { approveSheet(user, form); return; }
-  if (sheet.employee_id !== user.id || (sheet.status !== "draft" && sheet.status !== "returned")) { go("#/home"); return; }
-  sheet.employee_signature = "";
-  sheet.employee_sign_method = "digital";
+  if (sheet.employee_id !== user.id || !canEdit(user, sheet)) { go("#/home"); return; }
+  sheet.employee_signature = image;
+  sheet.employee_sign_method = "drawn";
   sheet.employee_sign_date = iso(new Date());
   sheet.employee_signed_at = signedNow();
   persist();
@@ -691,11 +773,19 @@ function approveSheet(user, form) {
     document.getElementById("app").innerHTML = detailPage(user, sheet, "This account needs a name before it can approve.");
     return;
   }
+  const image = valueOf(form, "signature");
+  if (!signatureImage(image)) {
+    document.getElementById("app").innerHTML = signaturePage(user, sheet);
+    attachPad("sign-pad", "signature", "sign-form");
+    const message = document.getElementById("sign-pad-error");
+    if (message) message.hidden = false;
+    return;
+  }
   sheet.status = "approved";
   sheet.supervisor_name = user.name;
   sheet.supervisor_date = iso(new Date());
-  sheet.supervisor_signature = "";
-  sheet.supervisor_sign_method = "digital";
+  sheet.supervisor_signature = image;
+  sheet.supervisor_sign_method = "drawn";
   sheet.supervisor_signed_at = signedNow();
   sheet.supervisor_id = user.id;
   persist();

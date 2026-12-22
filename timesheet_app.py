@@ -116,7 +116,7 @@ def employee_can_edit(user: dict, sheet: dict | None) -> bool:
         return False
     if sheet.get("status") in {"draft", "returned"}:
         return True
-    return sheet.get("status") == "submitted" and sheet.get("supervisor_sign_method") != "digital"
+    return sheet.get("status") == "submitted" and not supervisor_has_signed(sheet)
 
 
 def can(user: dict, permission: str) -> bool:
@@ -237,6 +237,7 @@ def new_record(user: dict, form_date: date, period_start: date) -> dict:
         employee=user["name"],
         reason=DEFAULT_REASON,
         fill_hours=False,
+        fill_week1_hours=True,
     )
     return {
         "id": None,
@@ -328,9 +329,7 @@ def record_from_post(form: dict[str, str], user: dict, existing: dict | None) ->
         errors.append("Period start must be a Sunday.")
     if form.get("action") == "submit" and form.get("certify") != "yes":
         errors.append("Check the certification box before submitting.")
-    if form.get("action") == "submit" and not (
-        existing and existing.get("employee_sign_method") == "digital" and existing.get("employee_signed_at")
-    ):
+    if form.get("action") == "submit" and not (existing and employee_has_signed(existing)):
         errors.append("Use the Sign button before submitting.")
 
     weeks = blank_weeks()
@@ -413,6 +412,18 @@ def signature_markup(data: str) -> str:
     if not cleaned:
         return ""
     return f"<img class='signature' alt='Drawn signature' src='{esc(cleaned)}'>"
+
+
+def employee_has_signed(record: dict) -> bool:
+    if record.get("employee_sign_method") == "digital" and record.get("employee_signed_at"):
+        return True
+    return bool(clean_signature(record.get("employee_signature", "")))
+
+
+def supervisor_has_signed(record: dict) -> bool:
+    if record.get("supervisor_sign_method") == "digital" and record.get("supervisor_name"):
+        return True
+    return bool(clean_signature(record.get("supervisor_signature", "")))
 
 
 def esc(value: object) -> str:
@@ -534,6 +545,16 @@ PAGE = """<!DOCTYPE html>
   }
   .sign-btn:hover { background: #9a3412; }
   .sig-preview { margin: 18px 0; padding: 16px; background: #fff; border: 1px solid #d5deea; border-radius: 8px; }
+  .card.sign-card { max-width: 640px; }
+  canvas.pad {
+    width: min(520px, 100%);
+    height: 140px;
+    border: 1px solid #222;
+    background: white;
+    touch-action: none;
+    cursor: crosshair;
+  }
+  .pad-error { color: #9b1c1c; margin: 6px 0 0; }
   .paper { padding: 28px 32px 36px; font-family: "Times New Roman", Times, serif; }
   .paper h1, .paper h2 { text-align: center; margin: 0; letter-spacing: .02em; }
   .paper h1 { font-size: 22px; }
@@ -698,7 +719,7 @@ def queue_page(user: dict, sheets: list[dict]) -> str:
         except (ValueError, KeyError):
             pattern = "Needs correction"
         sign = ""
-        if sheet["status"] == "submitted" and sheet.get("supervisor_sign_method") != "digital":
+        if sheet["status"] == "submitted" and not supervisor_has_signed(sheet):
             sign = f" · <a class='sign-btn' href='/sheet/{sheet['id']}/sign'>Sign</a>"
         rows.append(
             "<tr>"
@@ -716,7 +737,7 @@ def queue_page(user: dict, sheets: list[dict]) -> str:
         if rows
         else "<p class='muted'>No time sheets have been submitted.</p>"
     )
-    body = f"<h1>Supervisor queue</h1><p class='muted'>Open a sheet to review the hours. Sign opens the digital signature page and approves that sheet.</p>{table}"
+    body = f"<h1>Supervisor queue</h1><p class='muted'>Open a sheet to review the hours. Sign opens a page where you can draw your signature and approve that sheet.</p>{table}"
     return render_page("Supervisor queue", body, user)
 
 
@@ -827,11 +848,11 @@ def paper_block(record: dict, editable: bool, supervisor_sign_href: str = "") ->
     else:
         reason = esc(record.get("reason", "")) or "________"
         witness = esc(record.get("witness", "")) or "________"
-    employee_signed = record.get("status") in {"submitted", "approved", "returned"} or (
-        record.get("employee_sign_method") == "digital" and bool(record.get("employee_signed_at"))
-    )
+    employee_signed = record.get("status") in {"submitted", "approved", "returned"} or employee_has_signed(record)
     employee_image = signature_markup(record.get("employee_signature", ""))
-    if editable and record.get("employee_sign_method") == "digital" and record.get("employee_signed_at"):
+    if employee_image and record.get("employee_sign_method") != "digital":
+        employee_line = f"{employee_image}<span class='sig-name'>{esc(record['employee_name'])}</span>"
+    elif editable and record.get("employee_sign_method") == "digital" and record.get("employee_signed_at"):
         employee_line = digital_signature_html(
             record["employee_name"],
             record.get("employee_signed_at") or record.get("employee_sign_date", ""),
@@ -856,7 +877,9 @@ def paper_block(record: dict, editable: bool, supervisor_sign_href: str = "") ->
         except ValueError:
             employee_date = esc(record["form_date"])
     supervisor_image = signature_markup(record.get("supervisor_signature", ""))
-    if record.get("supervisor_sign_method") == "digital" and record.get("supervisor_name"):
+    if supervisor_image and record.get("supervisor_sign_method") != "digital":
+        supervisor_line = f"{supervisor_image}<span class='sig-name'>{esc(record.get('supervisor_name', ''))}</span>"
+    elif record.get("supervisor_sign_method") == "digital" and record.get("supervisor_name"):
         supervisor_line = digital_signature_html(
             record.get("supervisor_name", ""),
             record.get("supervisor_signed_at") or record.get("supervisor_date", ""),
@@ -889,7 +912,7 @@ def paper_block(record: dict, editable: bool, supervisor_sign_href: str = "") ->
       <li>The original of this form will be kept on file by my location for future reference during timekeeping audits.</li>
     </ol>
     <p>I certify that the time(s) stated below correctly reflect(s) my attendance for the following days.</p>
-    {"<p class='fine no-print'>Monday through Friday dates are filled in. Type the start and finish time, or Holiday, PTO, or Vacation. Each week shows worked hours, vacation hours, and holiday hours. A Holiday, Vacation, or PTO day counts as 7 hours.</p>" if editable else ""}
+    {"<p class='fine no-print'>Week 1 Monday through Friday are filled with 9.00AM to 5.00PM. Week 2 dates are filled in. Type a start and finish, or Holiday, PTO, or Vacation. Each week shows worked hours, vacation hours, and holiday hours. A Holiday, Vacation, or PTO day counts as 7 hours.</p>" if editable else ""}
     {grid}
     <div class="reason"><strong>Reason for not using my Kronos identification card:</strong><br>{reason}</div>
     <table class="sign">
@@ -990,7 +1013,7 @@ def detail_page(user: dict, record: dict, csrf: str, error: str = "") -> str:
         note = f"<div class='warnbox'>Returned: {esc(record['return_note'])}</div>"
     controls = f"<div class='error no-print'>{esc(error)}</div>" if error else ""
     sign_href = ""
-    if can(user, "approve") and record["status"] == "submitted" and record.get("supervisor_sign_method") != "digital":
+    if can(user, "approve") and record["status"] == "submitted" and not supervisor_has_signed(record):
         sign_href = f"/sheet/{record['id']}/sign"
     if can(user, "approve") and record["status"] == "submitted":
         controls += f"""
@@ -1019,29 +1042,100 @@ def detail_page(user: dict, record: dict, csrf: str, error: str = "") -> str:
     return render_page("Time sheet", body, user)
 
 
-def signature_page(user: dict, record: dict, csrf: str, role: str) -> str:
-    stamp = digital_signature_html(user["name"], sign_stamp())
+PAD_SCRIPT = """
+<script>
+function attachPad(canvasId, inputId, formId) {
+  const canvas = document.getElementById(canvasId);
+  const input = document.getElementById(inputId);
+  const form = document.getElementById(formId);
+  if (!canvas || !input || !form) return;
+  const ctx = canvas.getContext("2d");
+  ctx.lineWidth = 2.4;
+  ctx.lineCap = "round";
+  ctx.strokeStyle = "#111";
+  let drawing = false;
+  function point(event) {
+    const rect = canvas.getBoundingClientRect();
+    const source = event.touches ? event.touches[0] : event;
+    return {
+      x: (source.clientX - rect.left) * canvas.width / rect.width,
+      y: (source.clientY - rect.top) * canvas.height / rect.height
+    };
+  }
+  function start(event) {
+    event.preventDefault();
+    drawing = true;
+    const p = point(event);
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y);
+  }
+  function move(event) {
+    if (!drawing) return;
+    event.preventDefault();
+    const p = point(event);
+    ctx.lineTo(p.x, p.y);
+    ctx.stroke();
+  }
+  function stop() { drawing = false; }
+  canvas.addEventListener("mousedown", start);
+  canvas.addEventListener("mousemove", move);
+  window.addEventListener("mouseup", stop);
+  canvas.addEventListener("touchstart", start, {passive: false});
+  canvas.addEventListener("touchmove", move, {passive: false});
+  canvas.addEventListener("touchend", stop);
+  const clear = document.getElementById(canvasId + "-clear");
+  if (clear) {
+    clear.addEventListener("click", () => {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      input.value = "";
+    });
+  }
+  form.addEventListener("submit", (event) => {
+    const probe = document.createElement("canvas");
+    probe.width = canvas.width;
+    probe.height = canvas.height;
+    if (canvas.toDataURL() === probe.toDataURL()) {
+      event.preventDefault();
+      const message = document.getElementById(canvasId + "-error");
+      if (message) message.hidden = false;
+      return;
+    }
+    input.value = canvas.toDataURL("image/png");
+  });
+}
+attachPad("sign-pad", "signature", "sign-form");
+</script>
+"""
+
+
+def signature_page(user: dict, record: dict, csrf: str, role: str, error: str = "") -> str:
     if role == "supervisor":
-        note = "Signing records this on the supervisor line and approves the time sheet."
+        note = "Draw your signature. Saving it records this on the supervisor line and approves the time sheet."
         button = "Sign and approve"
         back = f"/sheet/{record['id']}"
     else:
-        note = "Signing records this on the employee line. Submit the time sheet afterward."
+        note = "Draw your signature. Saving it records this on the employee line. Submit the time sheet afterward."
         button = "Sign"
         back = f"/sheet/{record['id']}/edit"
+    error_html = f"<div class='error'>{esc(error)}</div>" if error else ""
     body = f"""
-    <section class="card">
-      <h1>Digital signature</h1>
+    <section class="card sign-card">
+      <h1>Sign</h1>
       <p>{esc(note)}</p>
-      <div class="sig-preview">{stamp}</div>
-      <form method="post" action="/sheet/{record['id']}/sign">
+      {error_html}
+      <form method="post" action="/sheet/{record['id']}/sign" id="sign-form">
         <input type="hidden" name="csrf" value="{esc(csrf)}">
+        <canvas class="pad" id="sign-pad" width="520" height="140"></canvas>
+        <div><button type="button" class="secondary" id="sign-pad-clear">Clear</button></div>
+        <p class="pad-error" id="sign-pad-error" hidden>Draw your signature before continuing.</p>
+        <input type="hidden" name="signature" id="signature">
         <button class="primary" type="submit">{esc(button)}</button>
       </form>
       <p><a href="{back}">Back to the time sheet</a></p>
     </section>
+    {PAD_SCRIPT}
     """
-    return render_page("Digital signature", body, user)
+    return render_page("Sign", body, user)
 
 
 def checked(permissions: list[str], key: str) -> str:
@@ -1194,7 +1288,7 @@ class App(BaseHTTPRequestHandler):
                     self.show_signature(user, sheet_id)
                     return
                 if action == "sign" and method == "POST":
-                    self.apply_signature(user, sheet_id)
+                    self.apply_signature(user, form, sheet_id)
                     return
                 if method == "GET" and action == "pdf":
                     self.download_sheet(user, sheet_id)
@@ -1431,7 +1525,10 @@ class App(BaseHTTPRequestHandler):
             self.respond(editor_page(user, record, shown, user["_csrf"]))
             return
         if form.get("action") == "sign":
-            record["status"] = "returned" if existing and existing["status"] == "returned" else "draft"
+            if existing and existing["status"] in {"returned", "submitted"}:
+                record["status"] = existing["status"]
+            else:
+                record["status"] = "draft"
         else:
             record["status"] = "submitted"
             record["return_note"] = ""
@@ -1458,27 +1555,36 @@ class App(BaseHTTPRequestHandler):
         if not sheet:
             self.redirect(landing(user))
             return
-        if can(user, "submit") and sheet["employee_id"] == user["id"] and sheet["status"] in {"draft", "returned"}:
+        if (
+            can(user, "submit")
+            and sheet["employee_id"] == user["id"]
+            and employee_can_edit(user, sheet)
+            and not employee_has_signed(sheet)
+        ):
             self.respond(signature_page(user, sheet, user["_csrf"], "employee"))
             return
-        if can(user, "approve") and sheet["status"] == "submitted":
+        if can(user, "approve") and sheet["status"] == "submitted" and not supervisor_has_signed(sheet):
             self.respond(signature_page(user, sheet, user["_csrf"], "supervisor"))
             return
         self.redirect(f"/sheet/{sheet_id}")
 
-    def apply_signature(self, user: dict, sheet_id: int) -> None:
+    def apply_signature(self, user: dict, form: dict[str, str], sheet_id: int) -> None:
         sheet = find_sheet(read_db(), sheet_id)
         if not sheet:
             self.redirect(landing(user))
             return
-        if can(user, "submit") and sheet["employee_id"] == user["id"] and sheet["status"] in {"draft", "returned"}:
+        image = clean_signature(form.get("signature", ""))
+        if can(user, "submit") and sheet["employee_id"] == user["id"] and employee_can_edit(user, sheet):
+            if not image:
+                self.respond(signature_page(user, sheet, user["_csrf"], "employee", "Draw your signature before continuing."))
+                return
             signed_at = sign_stamp()
 
             def sign_employee(db: dict) -> None:
                 stored = find_sheet(db, sheet_id)
-                if stored and stored["employee_id"] == user["id"] and stored["status"] in {"draft", "returned"}:
-                    stored["employee_signature"] = ""
-                    stored["employee_sign_method"] = "digital"
+                if stored and stored["employee_id"] == user["id"] and employee_can_edit(user, stored):
+                    stored["employee_signature"] = image
+                    stored["employee_sign_method"] = "drawn"
                     stored["employee_sign_date"] = date.today().isoformat()
                     stored["employee_signed_at"] = signed_at
 
@@ -1486,7 +1592,10 @@ class App(BaseHTTPRequestHandler):
             self.redirect(f"/sheet/{sheet_id}/edit")
             return
         if can(user, "approve") and sheet["status"] == "submitted":
-            self.approve_sheet(user, {"signature_name": user["name"]}, sheet_id)
+            if not image:
+                self.respond(signature_page(user, sheet, user["_csrf"], "supervisor", "Draw your signature before continuing."))
+                return
+            self.approve_sheet(user, {"signature_name": user["name"], "signature": image}, sheet_id)
             return
         self.redirect(f"/sheet/{sheet_id}")
 
@@ -1526,12 +1635,16 @@ class App(BaseHTTPRequestHandler):
             self.respond(render_page("Not allowed", "<div class='card'>Only a supervisor can approve a time sheet.</div>", user), 403)
             return
         signature = user["name"].strip()
+        image = clean_signature(form.get("signature", ""))
         sheet = find_sheet(read_db(), sheet_id)
         if not sheet or sheet["status"] != "submitted":
             self.redirect("/queue")
             return
         if not signature:
             self.respond(detail_page(user, sheet, user["_csrf"], "This account needs a name before it can approve."))
+            return
+        if not image:
+            self.respond(signature_page(user, sheet, user["_csrf"], "supervisor", "Draw your signature before continuing."))
             return
 
         def approve(db: dict) -> None:
@@ -1540,8 +1653,8 @@ class App(BaseHTTPRequestHandler):
                 stored["status"] = "approved"
                 stored["supervisor_name"] = signature
                 stored["supervisor_date"] = date.today().isoformat()
-                stored["supervisor_signature"] = ""
-                stored["supervisor_sign_method"] = "digital"
+                stored["supervisor_signature"] = image
+                stored["supervisor_sign_method"] = "drawn"
                 stored["supervisor_signed_at"] = sign_stamp()
                 stored["supervisor_id"] = user["id"]
 
