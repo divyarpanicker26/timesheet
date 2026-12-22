@@ -180,8 +180,9 @@ def build_timesheet(
     reason: str = DEFAULT_REASON,
     start_time: str = DEFAULT_START,
     finish_time: str = DEFAULT_FINISH,
+    fill_hours: bool = True,
 ) -> Timesheet:
-    """Fill the two-week grid through form_date."""
+    """Fill weekday dates. Hours are filled through form_date when fill_hours is true."""
     start = period_start or sunday_on_or_before(form_date)
     if start.strftime("%A") != "Sunday":
         raise ValueError(f"period start must be a Sunday, got {start.isoformat()}")
@@ -194,10 +195,10 @@ def build_timesheet(
             current = week_start + timedelta(days=offset)
             if day_name in WEEKEND:
                 rows.append(DayEntry(day_name, None, "", ""))
-            elif current > form_date:
-                rows.append(DayEntry(day_name, current, "", ""))
-            else:
+            elif fill_hours and current <= form_date:
                 rows.append(DayEntry(day_name, current, start_time, finish_time))
+            else:
+                rows.append(DayEntry(day_name, current, "", ""))
         weeks.append(tuple(rows))
 
     return Timesheet(

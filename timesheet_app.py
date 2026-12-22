@@ -236,6 +236,7 @@ def new_record(user: dict, form_date: date, period_start: date) -> dict:
         period_start=period_start,
         employee=user["name"],
         reason=DEFAULT_REASON,
+        fill_hours=False,
     )
     return {
         "id": None,
@@ -742,11 +743,11 @@ def week_table(weeks: list, week_index: int, editable: bool) -> str:
             )
             start_cell = (
                 f"<input type='text' name='w{week_index}d{day_index}_start' "
-                f"value='{esc(row['start'])}' placeholder='9.00AM'>"
+                f"value='{esc(row['start'])}'>"
             )
             finish_cell = (
                 f"<input type='text' name='w{week_index}d{day_index}_finish' "
-                f"value='{esc(row['finish'])}' placeholder='5.00PM'>"
+                f"value='{esc(row['finish'])}'>"
             )
         else:
             shown = format_date(date.fromisoformat(row["date"])) if row["date"] else ""
@@ -888,7 +889,7 @@ def paper_block(record: dict, editable: bool, supervisor_sign_href: str = "") ->
       <li>The original of this form will be kept on file by my location for future reference during timekeeping audits.</li>
     </ol>
     <p>I certify that the time(s) stated below correctly reflect(s) my attendance for the following days.</p>
-    {"<p class='fine no-print'>Monday through Friday dates are filled in. Type a start and finish time such as 9.00AM and 5.00PM, or Holiday, PTO, or Vacation. Each week shows worked hours, vacation hours, and holiday hours. A Holiday, Vacation, or PTO day counts as 7 hours.</p>" if editable else ""}
+    {"<p class='fine no-print'>Monday through Friday dates are filled in. Type the start and finish time, or Holiday, PTO, or Vacation. Each week shows worked hours, vacation hours, and holiday hours. A Holiday, Vacation, or PTO day counts as 7 hours.</p>" if editable else ""}
     {grid}
     <div class="reason"><strong>Reason for not using my Kronos identification card:</strong><br>{reason}</div>
     <table class="sign">
@@ -928,7 +929,7 @@ def editor_page(user: dict, record: dict, errors: list[str], csrf: str) -> str:
         <p class="check"><label><input type="checkbox" name="certify" value="yes"> I certify that the hours above are my attendance.</label></p>
         <div class="actions no-print">
           <button class="primary" name="action" value="submit" type="submit">Submit to supervisor</button>
-          <button class="secondary" name="action" value="rebuild" type="submit">Refill weekdays 9.00AM–5.00PM</button>
+          <button class="secondary" name="action" value="rebuild" type="submit">Refill dates</button>
         </div>
       </form>
       <script>

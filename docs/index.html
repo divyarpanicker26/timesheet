@@ -88,8 +88,6 @@
 <script>
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const WEEKEND = new Set(["Sunday", "Saturday"]);
-const START = "9.00AM";
-const FINISH = "5.00PM";
 const REASON = "Approved remote work";
 const STORE = "nycha-timesheet-hosted-v1";
 const SESSION = "nycha-timesheet-user";
@@ -133,8 +131,7 @@ function buildWeeks(formDate, periodStart) {
   return [0, 1].map((week) => DAY_NAMES.map((day, offset) => {
     const current = addDays(periodStart, week * 7 + offset);
     if (WEEKEND.has(day)) return { day, date: "", start: "", finish: "" };
-    if (current > formDate) return { day, date: iso(current), start: "", finish: "" };
-    return { day, date: iso(current), start: START, finish: FINISH };
+    return { day, date: iso(current), start: "", finish: "" };
   }));
 }
 function sampleSheet() {
@@ -270,8 +267,8 @@ function weekTable(weeks, weekIndex, editable) {
     if (!editable && absence === "holiday") { startCell = "Holiday"; finishCell = ""; }
     else if (!editable && absence === "vacation") { startCell = "Vacation"; finishCell = ""; }
     else if (editable) {
-      startCell = "<input type='text' data-week='" + weekIndex + "' data-day='" + dayIndex + "' data-field='start' value='" + esc(row.start) + "' placeholder='9.00AM'>";
-      finishCell = "<input type='text' data-week='" + weekIndex + "' data-day='" + dayIndex + "' data-field='finish' value='" + esc(row.finish) + "' placeholder='5.00PM'>";
+      startCell = "<input type='text' data-week='" + weekIndex + "' data-day='" + dayIndex + "' data-field='start' value='" + esc(row.start) + "'>";
+      finishCell = "<input type='text' data-week='" + weekIndex + "' data-day='" + dayIndex + "' data-field='finish' value='" + esc(row.finish) + "'>";
     }
     return "<tr><td" + shade + ">" + esc(row.day) + "</td><td" + shade + ">" + dateCell + "</td><td" + shade + ">" + startCell + "</td><td" + shade + ">" + finishCell + "</td></tr>";
   }).join("");
@@ -335,7 +332,7 @@ function paperBlock(record, editable, signHref) {
     + "<table class='meta'><tr><td>" + field("timekeeper", "TO, Timekeeper", record.timekeeper || "", "text", editable) + "</td><td>" + field("kronos_id", "Kronos ID #", record.kronos_id || "", "text", editable) + "</td></tr><tr><td colspan='2'><strong>FROM</strong> " + esc(record.employee_name) + "</td></tr></table>"
     + "<p><strong>SUBJECT:</strong> SPECIAL BI-WEEKLY ALTERNATE TIME SHEET</p><p>I understand:</p><ol><li>My ID card serves two purposes. It is the official NYCHA employee identification card as well as a time card. My ID card is to be carried at all times during working hours.</li><li>The original of this form will be kept on file by my location for future reference during timekeeping audits.</li></ol>"
     + "<p>I certify that the time(s) stated below correctly reflect(s) my attendance for the following days.</p>"
-    + (editable ? "<p class='fine no-print'>Monday through Friday dates are filled in. Type a start and finish time such as 9.00AM and 5.00PM, or Holiday, PTO, or Vacation. Each week shows worked hours, vacation hours, and holiday hours. A Holiday, Vacation, or PTO day counts as 7 hours.</p>" : "")
+    + (editable ? "<p class='fine no-print'>Monday through Friday dates are filled in. Type the start and finish time, or Holiday, PTO, or Vacation. Each week shows worked hours, vacation hours, and holiday hours. A Holiday, Vacation, or PTO day counts as 7 hours.</p>" : "")
     + "<table class='grid'><tr><td>" + weekTable(record.weeks, 0, editable) + "</td><td>" + weekTable(record.weeks, 1, editable) + "</td></tr></table>"
     + "<div class='reason'><strong>Reason for not using my Kronos identification card:</strong><br>" + reason + "</div>"
     + "<table class='sign'><tr><td>Employee's Signature <span class='line'>" + employeeLine + "</span></td><td>Date <span class='line'>" + (signed ? esc(formatDate(record.form_date)) : "________") + "</span></td></tr>"
@@ -398,7 +395,7 @@ function adminPage(user, error, notice) {
 function editorPage(user, record, errors) {
   const note = record.return_note ? "<div class='warnbox'>Supervisor note: " + esc(record.return_note) + "</div>" : "";
   const errorHtml = errors && errors.length ? "<div class='error'>" + errors.map((error) => "<div>" + esc(error) + "</div>").join("") + "</div>" : "";
-  return page(user, "<div class='paper'>" + note + errorHtml + "<form id='sheet-form' data-id='" + (record.id || "") + "'>" + paperBlock(record, true) + "<p class='check'><label><input type='checkbox' name='certify' value='yes'> I certify that the hours above are my attendance.</label></p><div class='actions no-print'><button class='primary' name='action' value='submit' type='submit'>Submit to supervisor</button><button class='secondary' name='action' value='rebuild' type='submit'>Refill weekdays 9.00AM–5.00PM</button></div></form></div>");
+  return page(user, "<div class='paper'>" + note + errorHtml + "<form id='sheet-form' data-id='" + (record.id || "") + "'>" + paperBlock(record, true) + "<p class='check'><label><input type='checkbox' name='certify' value='yes'> I certify that the hours above are my attendance.</label></p><div class='actions no-print'><button class='primary' name='action' value='submit' type='submit'>Submit to supervisor</button><button class='secondary' name='action' value='rebuild' type='submit'>Refill dates</button></div></form></div>");
 }
 function detailPage(user, record, error) {
   const issues = review(record);
@@ -417,7 +414,7 @@ function detailPage(user, record, error) {
 }
 function readWeeks(form) {
   const weeks = blankWeeks();
-  form.querySelectorAll("[data-week]").forEach((input) => {
+  form.querySelectorAll("input[data-week]").forEach((input) => {
     weeks[Number(input.dataset.week)][Number(input.dataset.day)][input.dataset.field] = input.value.trim();
   });
   return weeks;
